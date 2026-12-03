@@ -1,0 +1,91 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use parking_lot::{Mutex, RwLock};
+
+use crate::db::Database;
+use crate::games::GameCatalog;
+use crate::models::{AppSettings, LiveStatus, WellnessPillPayload};
+
+pub struct WellnessRuntime {
+    pub active_seconds_map: HashMap<i64, i64>,
+    pub snooze_until: HashMap<i64, i64>,
+    pub muted_today_date: Option<String>,
+    pub current_pill: Option<WellnessPillPayload>,
+}
+
+impl Default for WellnessRuntime {
+    fn default() -> Self {
+        Self {
+            active_seconds_map: HashMap::new(),
+            snooze_until: HashMap::new(),
+            muted_today_date: None,
+            current_pill: None,
+        }
+    }
+}
+
+pub struct AppState {
+    pub db: Arc<Database>,
+    pub assets_dir: PathBuf,
+    pub tracking_paused: AtomicBool,
+    pub rules_version: AtomicBool,
+    pub settings: RwLock<AppSettings>,
+    pub catalog: RwLock<GameCatalog>,
+    pub live_status: RwLock<LiveStatus>,
+    pub wellness: Mutex<WellnessRuntime>,
+}
+
+impl AppState {
+    pub fn new(db: Arc<Database>, assets_dir: PathBuf) -> Self {
+        let settings = db.get_settings();
+        let catalog = GameCatalog::scan(&assets_dir);
+        let c1 = settings.manual_accent_c1.clone();
+        let c2 = settings.manual_accent_c2.clone();
+        let today_total = db.get_today_total_seconds();
+
+        Self {
+            db,
+            assets_dir,
+            tracking_paused: AtomicBool::new(false),
+            rules_version: AtomicBool::new(false),
+            settings: RwLock::new(settings),
+            catalog: RwLock::new(catalog),
+            live_status: RwLock::new(LiveStatus {
+                tracking_paused: false,
+                is_afk: false,
+                is_fullscreen: false,
+                current_app_name: None,
+                current_category_name: None,
+                current_category_color: None,
+                current_source: None,
+                current_window_title: None,
+                current_session_seconds: 0,
+                today_total_seconds: today_total,
+                windhawk_connected: false,
+                windhawk_mod_key: None,
+                windhawk_from_art: false,
+                accent_c1: c1,
+                accent_c2: c2,
+            }),
+            wellness: Mutex::new(WellnessRuntime::default()),
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.tracking_paused.load(Ordering::Relaxed)
+    }
+
+    pub fn toggle_pause(&self) -> bool {
+        let next = !self.tracking_paused.load(Ordering::Relaxed);
+        self.tracking_paused.store(next, Ordering::Relaxed);
+        self.live_status.write().tracking_paused = next;
+        next
+    }
+
+    pub fn mark_rules_changed(&self) {
+        self.rules_version.store(true, Ordering::Relaxed);
+    }
+}

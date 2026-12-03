@@ -1,0 +1,142 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  AppDetailResponse,
+  AppSettings,
+  AppStatsRow,
+  Category,
+  CategoryRule,
+  DashboardOverview,
+  HeatmapDay,
+  KanbanCard,
+  KanbanColumn,
+  KanbanSubtask,
+  LiveStatus,
+  ReminderRule,
+  SessionItem,
+  TimeOfDayAnalytics,
+  UpdateInfo,
+  WellnessPillPayload,
+} from '../types';
+
+export function mediaUrl(file: string | null | undefined): string | null {
+  if (!file) return null;
+  return `http://media.localhost/${encodeURIComponent(file)}`;
+}
+
+export const api = {
+  // Live & Tracking
+  getLiveStatus: () => invoke<LiveStatus>('get_live_status'),
+  toggleTrackingPause: () => invoke<boolean>('toggle_tracking_pause'),
+
+  // Analytics
+  getDashboardOverview: (startDate: string, endDate: string) =>
+    invoke<DashboardOverview>('get_dashboard_overview', { startDate, endDate }),
+  getAppsRanking: (params: {
+    startDate: string;
+    endDate: string;
+    groupFilter?: string | null;
+    sourceFilter?: string | null;
+    limit?: number | null;
+  }) => invoke<AppStatsRow[]>('get_apps_ranking', params),
+  getDayTimeline: (date: string) => invoke<SessionItem[]>('get_day_timeline', { date }),
+  getHeatmap: (params: { year?: number | null; categoryId?: number | null; appId?: number | null }) =>
+    invoke<HeatmapDay[]>('get_heatmap', params),
+  getTimeOfDayAnalytics: (params: {
+    startDate: string;
+    endDate: string;
+    categoryId?: number | null;
+    appId?: number | null;
+  }) => invoke<TimeOfDayAnalytics>('get_time_of_day_analytics', params),
+  getAppDetail: (appId: number, startDate: string, endDate: string) =>
+    invoke<AppDetailResponse>('get_app_detail', { appId, startDate, endDate }),
+
+  // Categories, Apps & Rules
+  listCategories: () => invoke<Category[]>('list_categories'),
+  createCategory: (name: string, groupType: string, color: string, icon: string) =>
+    invoke<Category>('create_category', { name, groupType, color, icon }),
+  setAppCategory: (appId: number, categoryId: number) =>
+    invoke<void>('set_app_category', { appId, categoryId }),
+  renameApp: (appId: number, newName: string) =>
+    invoke<void>('rename_app', { appId, newName }),
+  listRules: () => invoke<CategoryRule[]>('list_rules'),
+  upsertRule: (rule: {
+    id?: number | null;
+    matchType: string;
+    pattern: string;
+    categoryId: number;
+    overrideDisplayName?: string | null;
+    priority: number;
+    enabled: boolean;
+  }) => invoke<number>('upsert_rule', rule),
+  deleteRule: (id: number) => invoke<void>('delete_rule', { id }),
+  rescanGames: () => invoke<number>('rescan_games'),
+  getDiscoveredGamesCount: () => invoke<number>('get_discovered_games_count'),
+
+  // Kanban (Trello-style)
+  getKanbanBoard: (includeArchived = false) =>
+    invoke<KanbanColumn[]>('get_kanban_board', { includeArchived }),
+  createKanbanColumn: (title: string, color: string) =>
+    invoke<KanbanColumn>('create_kanban_column', { title, color }),
+  updateKanbanColumn: (id: number, title: string, color: string) =>
+    invoke<void>('update_kanban_column', { id, title, color }),
+  deleteKanbanColumn: (id: number) => invoke<void>('delete_kanban_column', { id }),
+  createKanbanCard: (params: {
+    columnId: number;
+    title: string;
+    description: string;
+    priority: string;
+    labels: string[];
+    dueDate: string | null;
+  }) => invoke<KanbanCard>('create_kanban_card', params),
+  updateKanbanCard: (params: {
+    id: number;
+    title: string;
+    description: string;
+    priority: string;
+    labels: string[];
+    dueDate: string | null;
+    archived: boolean;
+  }) => invoke<void>('update_kanban_card', params),
+  moveKanbanCard: (cardId: number, targetColumnId: number, targetIndex: number) =>
+    invoke<void>('move_kanban_card', { cardId, targetColumnId, targetIndex }),
+  deleteKanbanCard: (id: number) => invoke<void>('delete_kanban_card', { id }),
+  addKanbanSubtask: (cardId: number, title: string) =>
+    invoke<KanbanSubtask>('add_kanban_subtask', { cardId, title }),
+  toggleKanbanSubtask: (id: number, done: boolean) =>
+    invoke<void>('toggle_kanban_subtask', { id, done }),
+  deleteKanbanSubtask: (id: number) => invoke<void>('delete_kanban_subtask', { id }),
+
+  // Wellness Pill & Reminders
+  listReminders: () => invoke<ReminderRule[]>('list_reminders'),
+  upsertReminder: (params: {
+    id?: number | null;
+    title: string;
+    message: string;
+    icon: string;
+    intervalMin: number;
+    enabled: boolean;
+  }) => invoke<number>('upsert_reminder', params),
+  deleteReminder: (id: number) => invoke<void>('delete_reminder', { id }),
+  testWellnessPill: () => invoke<void>('test_wellness_pill'),
+  getCurrentPill: () => invoke<WellnessPillPayload | null>('get_current_pill'),
+  dismissWellnessPill: (action: 'done' | 'snooze' | 'mute_today', reminderId: number) =>
+    invoke<void>('dismiss_wellness_pill', { action, reminderId }),
+
+  // Settings & Backup
+  getSettings: () => invoke<AppSettings>('get_settings'),
+  saveSettings: (settings: AppSettings) => invoke<AppSettings>('save_settings', { settings }),
+  exportCsv: (startDate: string, endDate: string) =>
+    invoke<string>('export_csv', { startDate, endDate }),
+  backupSqlite: () => invoke<string>('backup_sqlite'),
+  getDatabasePath: () => invoke<string>('get_database_path'),
+
+  // GitHub Updater
+  getAppVersion: () => invoke<string>('get_app_version'),
+  checkForUpdates: () => invoke<UpdateInfo>('check_for_updates'),
+  downloadAndInstallUpdate: (params: {
+    installerUrl: string;
+    expectedSize: number | null;
+    version: string;
+  }) => invoke<string>('download_and_install_update', params),
+  openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
+};

@@ -1,0 +1,468 @@
+use std::sync::Arc;
+
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+use crate::autostart;
+use crate::games::GameCatalog;
+use crate::models::*;
+use crate::state::AppState;
+use crate::updater::{self, UpdateInfo};
+use crate::wellness;
+use crate::windhawk::{self, Rgb};
+
+#[tauri::command]
+pub fn get_live_status(state: State<'_, Arc<AppState>>) -> LiveStatus {
+    state.live_status.read().clone()
+}
+
+#[tauri::command]
+pub fn toggle_tracking_pause(app: AppHandle, state: State<'_, Arc<AppState>>) -> bool {
+    let paused = state.toggle_pause();
+    let _ = app.emit("tracker:live-status", state.live_status.read().clone());
+    paused
+}
+
+#[tauri::command]
+pub fn get_dashboard_overview(
+    state: State<'_, Arc<AppState>>,
+    start_date: String,
+    end_date: String,
+) -> Result<DashboardOverview, String> {
+    state.db.get_dashboard_overview(&start_date, &end_date)
+}
+
+#[tauri::command]
+pub fn get_apps_ranking(
+    state: State<'_, Arc<AppState>>,
+    start_date: String,
+    end_date: String,
+    group_filter: Option<String>,
+    source_filter: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<AppStatsRow>, String> {
+    state.db.get_apps_ranking(
+        &start_date,
+        &end_date,
+        group_filter.as_deref(),
+        source_filter.as_deref(),
+        limit,
+    )
+}
+
+#[tauri::command]
+pub fn get_day_timeline(
+    state: State<'_, Arc<AppState>>,
+    date: String,
+) -> Result<Vec<SessionItem>, String> {
+    state.db.get_day_timeline(&date)
+}
+
+#[tauri::command]
+pub fn get_heatmap(
+    state: State<'_, Arc<AppState>>,
+    year: Option<i32>,
+    category_id: Option<i64>,
+    app_id: Option<i64>,
+) -> Result<Vec<HeatmapDay>, String> {
+    state.db.get_heatmap(year, category_id, app_id)
+}
+
+#[tauri::command]
+pub fn get_time_of_day_analytics(
+    state: State<'_, Arc<AppState>>,
+    start_date: String,
+    end_date: String,
+    category_id: Option<i64>,
+    app_id: Option<i64>,
+) -> Result<TimeOfDayAnalytics, String> {
+    state
+        .db
+        .get_time_of_day_analytics(&start_date, &end_date, category_id, app_id)
+}
+
+#[tauri::command]
+pub fn get_app_detail(
+    state: State<'_, Arc<AppState>>,
+    app_id: i64,
+    start_date: String,
+    end_date: String,
+) -> Result<AppDetailResponse, String> {
+    state.db.get_app_detail(app_id, &start_date, &end_date)
+}
+
+#[tauri::command]
+pub fn list_categories(state: State<'_, Arc<AppState>>) -> Result<Vec<Category>, String> {
+    state.db.list_categories()
+}
+
+#[tauri::command]
+pub fn create_category(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    group_type: String,
+    color: String,
+    icon: String,
+) -> Result<Category, String> {
+    state.db.create_category(&name, &group_type, &color, &icon)
+}
+
+#[tauri::command]
+pub fn set_app_category(
+    state: State<'_, Arc<AppState>>,
+    app_id: i64,
+    category_id: i64,
+) -> Result<(), String> {
+    state.db.set_app_category(app_id, category_id)
+}
+
+#[tauri::command]
+pub fn rename_app(
+    state: State<'_, Arc<AppState>>,
+    app_id: i64,
+    new_name: String,
+) -> Result<(), String> {
+    state.db.rename_app(app_id, &new_name)
+}
+
+#[tauri::command]
+pub fn list_rules(state: State<'_, Arc<AppState>>) -> Result<Vec<CategoryRule>, String> {
+    state.db.list_rules()
+}
+
+#[tauri::command]
+pub fn upsert_rule(
+    state: State<'_, Arc<AppState>>,
+    id: Option<i64>,
+    match_type: String,
+    pattern: String,
+    category_id: i64,
+    override_display_name: Option<String>,
+    priority: i64,
+    enabled: bool,
+) -> Result<i64, String> {
+    let rid = state.db.upsert_rule(
+        id,
+        &match_type,
+        &pattern,
+        category_id,
+        override_display_name,
+        priority,
+        enabled,
+    )?;
+    state.mark_rules_changed();
+    Ok(rid)
+}
+
+#[tauri::command]
+pub fn delete_rule(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
+    state.db.delete_rule(id)?;
+    state.mark_rules_changed();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn rescan_games(state: State<'_, Arc<AppState>>) -> usize {
+    let fresh = GameCatalog::scan(&state.assets_dir);
+    let count = fresh.games.len();
+    *state.catalog.write() = fresh;
+    count
+}
+
+#[tauri::command]
+pub fn get_discovered_games_count(state: State<'_, Arc<AppState>>) -> usize {
+    state.catalog.read().games.len()
+}
+
+// ==================== KANBAN ====================
+
+#[tauri::command]
+pub fn get_kanban_board(
+    state: State<'_, Arc<AppState>>,
+    include_archived: Option<bool>,
+) -> Result<Vec<KanbanColumn>, String> {
+    state.db.get_kanban_board(include_archived.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn create_kanban_column(
+    state: State<'_, Arc<AppState>>,
+    title: String,
+    color: String,
+) -> Result<KanbanColumn, String> {
+    state.db.create_kanban_column(&title, &color)
+}
+
+#[tauri::command]
+pub fn update_kanban_column(
+    state: State<'_, Arc<AppState>>,
+    id: i64,
+    title: String,
+    color: String,
+) -> Result<(), String> {
+    state.db.update_kanban_column(id, &title, &color)
+}
+
+#[tauri::command]
+pub fn delete_kanban_column(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
+    state.db.delete_kanban_column(id)
+}
+
+#[tauri::command]
+pub fn create_kanban_card(
+    state: State<'_, Arc<AppState>>,
+    column_id: i64,
+    title: String,
+    description: String,
+    priority: String,
+    labels: Vec<String>,
+    due_date: Option<String>,
+) -> Result<KanbanCard, String> {
+    state
+        .db
+        .create_kanban_card(column_id, &title, &description, &priority, &labels, due_date)
+}
+
+#[tauri::command]
+pub fn update_kanban_card(
+    state: State<'_, Arc<AppState>>,
+    id: i64,
+    title: String,
+    description: String,
+    priority: String,
+    labels: Vec<String>,
+    due_date: Option<String>,
+    archived: bool,
+) -> Result<(), String> {
+    state
+        .db
+        .update_kanban_card(id, &title, &description, &priority, &labels, due_date, archived)
+}
+
+#[tauri::command]
+pub fn move_kanban_card(
+    state: State<'_, Arc<AppState>>,
+    card_id: i64,
+    target_column_id: i64,
+    target_index: i64,
+) -> Result<(), String> {
+    state
+        .db
+        .move_kanban_card(card_id, target_column_id, target_index)
+}
+
+#[tauri::command]
+pub fn delete_kanban_card(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
+    state.db.delete_kanban_card(id)
+}
+
+#[tauri::command]
+pub fn add_kanban_subtask(
+    state: State<'_, Arc<AppState>>,
+    card_id: i64,
+    title: String,
+) -> Result<KanbanSubtask, String> {
+    state.db.add_kanban_subtask(card_id, &title)
+}
+
+#[tauri::command]
+pub fn toggle_kanban_subtask(
+    state: State<'_, Arc<AppState>>,
+    id: i64,
+    done: bool,
+) -> Result<(), String> {
+    state.db.toggle_kanban_subtask(id, done)
+}
+
+#[tauri::command]
+pub fn delete_kanban_subtask(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
+    state.db.delete_kanban_subtask(id)
+}
+
+// ==================== WELLNESS / REMINDERS ====================
+
+#[tauri::command]
+pub fn list_reminders(state: State<'_, Arc<AppState>>) -> Result<Vec<ReminderRule>, String> {
+    state.db.list_reminders()
+}
+
+#[tauri::command]
+pub fn upsert_reminder(
+    state: State<'_, Arc<AppState>>,
+    id: Option<i64>,
+    title: String,
+    message: String,
+    icon: String,
+    interval_min: i64,
+    enabled: bool,
+) -> Result<i64, String> {
+    state
+        .db
+        .upsert_reminder(id, &title, &message, &icon, interval_min, enabled)
+}
+
+#[tauri::command]
+pub fn delete_reminder(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
+    state.db.delete_reminder(id)
+}
+
+#[tauri::command]
+pub fn test_wellness_pill(app: AppHandle, state: State<'_, Arc<AppState>>) {
+    let payload = WellnessPillPayload {
+        reminder_id: 0,
+        title: "Napij się wody & rozciągnij!".to_string(),
+        message: "Tak wygląda dyskretna pigułka przypomnień PulseDesk — zsynchronizowana z Twoim akcentem.".to_string(),
+        icon: "droplets".to_string(),
+        active_minutes: 45,
+    };
+    state.wellness.lock().current_pill = Some(payload.clone());
+    wellness::show_pill_window(&app, &payload);
+}
+
+#[tauri::command]
+pub fn get_current_pill(state: State<'_, Arc<AppState>>) -> Option<WellnessPillPayload> {
+    state.wellness.lock().current_pill.clone()
+}
+
+#[tauri::command]
+pub fn dismiss_wellness_pill(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    action: String,
+    reminder_id: i64,
+) {
+    wellness::hide_pill_window(&app, &state, &action, reminder_id);
+}
+
+// ==================== SETTINGS & EXPORT ====================
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, Arc<AppState>>) -> AppSettings {
+    let mut s = state.settings.read().clone();
+    s.autostart_enabled = autostart::is_enabled();
+    s
+}
+
+#[tauri::command]
+pub fn save_settings(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    let old_shortcut = state.settings.read().global_shortcut.clone();
+
+    // Update Windows autostart registry
+    autostart::set_enabled(settings.autostart_enabled, settings.start_minimized)?;
+
+    // Update global shortcut if changed (rollback on invalid string)
+    if old_shortcut != settings.global_shortcut && !settings.global_shortcut.trim().is_empty() {
+        let _ = app.global_shortcut().unregister_all();
+        if let Err(err) = crate::register_toggle_shortcut(&app, &settings.global_shortcut) {
+            if !old_shortcut.trim().is_empty() {
+                let _ = crate::register_toggle_shortcut(&app, &old_shortcut);
+            }
+            return Err(err);
+        }
+    }
+
+    state.db.save_settings(&settings)?;
+    *state.settings.write() = settings.clone();
+
+    // Immediately broadcast accent color update
+    let c1_fb = Rgb::from_hex(&settings.manual_accent_c1).unwrap_or(Rgb::new(0x4C, 0x8B, 0xF5));
+    let c2_fb = Rgb::from_hex(&settings.manual_accent_c2).unwrap_or(Rgb::new(0x7E, 0x57, 0xFF));
+    let wh = windhawk::poll(c1_fb, c2_fb);
+    let (c1, c2) = if settings.sync_windhawk_color && wh.connected {
+        (wh.primary.to_hex(), wh.secondary.to_hex())
+    } else {
+        (settings.manual_accent_c1.clone(), settings.manual_accent_c2.clone())
+    };
+    {
+        let mut ls = state.live_status.write();
+        ls.accent_c1 = c1.clone();
+        ls.accent_c2 = c2.clone();
+        ls.windhawk_connected = wh.connected;
+        ls.windhawk_mod_key = wh.mod_key.clone();
+        ls.windhawk_from_art = wh.from_album_art;
+    }
+    let _ = app.emit(
+        "theme:accent-updated",
+        AccentThemeEvent {
+            c1,
+            c2,
+            windhawk_connected: wh.connected,
+            mod_key: wh.mod_key,
+            from_album_art: wh.from_album_art,
+        },
+    );
+
+    Ok(settings)
+}
+
+#[tauri::command]
+pub fn export_csv(
+    state: State<'_, Arc<AppState>>,
+    start_date: String,
+    end_date: String,
+) -> Result<String, String> {
+    let csv = state.db.export_sessions_csv(&start_date, &end_date)?;
+    let exports_dir = dirs::document_dir()
+        .unwrap_or_else(|| state.assets_dir.clone())
+        .join("PulseDesk Exports");
+    std::fs::create_dir_all(&exports_dir).map_err(|e| e.to_string())?;
+    let filename = format!("pulsedesk_{}_{}.csv", start_date, end_date);
+    let out = exports_dir.join(filename);
+    std::fs::write(&out, csv).map_err(|e| e.to_string())?;
+    Ok(out.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn backup_sqlite(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let backups_dir = dirs::document_dir()
+        .unwrap_or_else(|| state.assets_dir.clone())
+        .join("PulseDesk Exports");
+    std::fs::create_dir_all(&backups_dir).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let out = backups_dir.join(format!("pulsedesk_backup_{stamp}.db"));
+    std::fs::copy(state.db.db_path(), &out).map_err(|e| e.to_string())?;
+    Ok(out.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_database_path(state: State<'_, Arc<AppState>>) -> String {
+    state.db.db_path().to_string_lossy().to_string()
+}
+
+// ==================== GITHUB UPDATER ====================
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    updater::CURRENT_VERSION.to_string()
+}
+
+#[tauri::command]
+pub async fn check_for_updates() -> Result<UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(updater::check_latest_release)
+        .await
+        .map_err(|e| format!("Błąd zadania sprawdzania aktualizacji: {e}"))?
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app: AppHandle,
+    installer_url: String,
+    expected_size: Option<u64>,
+    version: String,
+) -> Result<String, String> {
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        updater::download_and_launch_installer(&app, &installer_url, expected_size, &version)
+    })
+    .await
+    .map_err(|e| format!("Błąd zadania pobierania aktualizacji: {e}"))??;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    updater::open_external_url(&url)
+}

@@ -1,0 +1,316 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub group_type: String, // gaming | productivity | apps | entertainment | other
+    pub color: String,
+    pub icon: String,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryRule {
+    pub id: i64,
+    pub match_type: String, // exe | path | title_contains | title_regex | source
+    pub pattern: String,
+    pub category_id: i64,
+    pub override_display_name: Option<String>,
+    pub priority: i64,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionItem {
+    pub id: i64,
+    pub app_id: i64,
+    pub app_key: String,
+    pub display_name: String,
+    pub exe_name: String,
+    pub source: String,
+    pub icon_file: Option<String>,
+    pub cover_file: Option<String>,
+    pub category_id: i64,
+    pub category_name: String,
+    pub category_color: String,
+    pub group_type: String,
+    pub window_title: String,
+    pub sub_context: Option<String>,
+    pub start_ts: i64,
+    pub end_ts: i64,
+    pub duration_sec: i64,
+    pub is_fullscreen: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryBreakdown {
+    pub category_id: i64,
+    pub slug: String,
+    pub name: String,
+    pub group_type: String,
+    pub color: String,
+    pub seconds: i64,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupBreakdown {
+    pub group_type: String,
+    pub label: String,
+    pub color: String,
+    pub seconds: i64,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyPoint {
+    pub date: String,
+    pub total_seconds: i64,
+    pub gaming_seconds: i64,
+    pub productivity_seconds: i64,
+    pub apps_seconds: i64,
+    pub entertainment_seconds: i64,
+    pub other_seconds: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppStatsRow {
+    pub app_id: i64,
+    pub app_key: String,
+    pub display_name: String,
+    pub exe_name: String,
+    pub exe_path: Option<String>,
+    pub source: String,
+    pub external_id: Option<String>,
+    pub icon_file: Option<String>,
+    pub cover_file: Option<String>,
+    pub category_id: i64,
+    pub category_name: String,
+    pub category_color: String,
+    pub group_type: String,
+    pub range_seconds: i64,
+    pub all_time_seconds: i64,
+    pub session_count: i64,
+    pub avg_session_seconds: i64,
+    pub longest_session_seconds: i64,
+    pub last_seen_ts: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardOverview {
+    pub start_date: String,
+    pub end_date: String,
+    pub total_seconds: i64,
+    pub previous_period_seconds: i64,
+    pub delta_percent: Option<f64>,
+    pub active_days: i64,
+    pub daily_average_seconds: i64,
+    pub longest_session_seconds: i64,
+    pub top_category_name: Option<String>,
+    pub top_category_color: Option<String>,
+    pub top_category_seconds: i64,
+    pub by_category: Vec<CategoryBreakdown>,
+    pub by_group: Vec<GroupBreakdown>,
+    pub daily_series: Vec<DailyPoint>,
+    pub top_apps: Vec<AppStatsRow>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatmapDay {
+    pub date: String,
+    pub seconds: i64,
+    pub level: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HourlyBucket {
+    pub hour: u32,
+    pub label: String,
+    pub total_seconds: i64,
+    pub avg_seconds_per_day: i64,
+    pub session_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayPeriodBucket {
+    pub key: String,
+    pub label: String,
+    pub range_label: String,
+    pub seconds: i64,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekdayBucket {
+    pub weekday: u32, // 0 = Mon .. 6 = Sun
+    pub label: String,
+    pub total_seconds: i64,
+    pub avg_seconds: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeOfDayAnalytics {
+    pub hourly: Vec<HourlyBucket>,
+    pub periods: Vec<DayPeriodBucket>,
+    pub weekdays: Vec<WeekdayBucket>,
+    pub peak_hour: Option<u32>,
+    pub quietest_hour: Option<u32>,
+    pub most_active_weekday: Option<String>,
+    pub least_active_weekday: Option<String>,
+    pub total_seconds: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppDetailResponse {
+    pub app: AppStatsRow,
+    pub recent_sessions: Vec<SessionItem>,
+    pub time_of_day: TimeOfDayAnalytics,
+    pub daily_history: Vec<HeatmapDay>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KanbanSubtask {
+    pub id: i64,
+    pub card_id: i64,
+    pub title: String,
+    pub done: bool,
+    pub position: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KanbanCard {
+    pub id: i64,
+    pub column_id: i64,
+    pub title: String,
+    pub description: String,
+    pub priority: String, // low | medium | high
+    pub labels: Vec<String>,
+    pub due_date: Option<String>,
+    pub position: i64,
+    pub archived: bool,
+    pub created_ts: i64,
+    pub updated_ts: i64,
+    pub subtasks: Vec<KanbanSubtask>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KanbanColumn {
+    pub id: i64,
+    pub title: String,
+    pub color: String,
+    pub position: i64,
+    pub cards: Vec<KanbanCard>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderRule {
+    pub id: i64,
+    pub key: String,
+    pub title: String,
+    pub message: String,
+    pub icon: String,
+    pub interval_min: i64,
+    pub enabled: bool,
+    pub last_triggered_ts: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WellnessPillPayload {
+    pub reminder_id: i64,
+    pub title: String,
+    pub message: String,
+    pub icon: String,
+    pub active_minutes: i64,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub afk_threshold_sec: u32,
+    pub ignore_afk_on_audio: bool,
+    pub ignore_afk_on_fullscreen: bool,
+    pub sync_windhawk_color: bool,
+    pub manual_accent_c1: String,
+    pub manual_accent_c2: String,
+    pub autostart_enabled: bool,
+    pub start_minimized: bool,
+    pub global_shortcut: String,
+    pub wellness_enabled: bool,
+    pub wellness_dnd_fullscreen: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            afk_threshold_sec: 180,
+            ignore_afk_on_audio: true,
+            ignore_afk_on_fullscreen: true,
+            sync_windhawk_color: true,
+            manual_accent_c1: "#4C8BF5".to_string(),
+            manual_accent_c2: "#7E57FF".to_string(),
+            autostart_enabled: false,
+            start_minimized: true,
+            global_shortcut: "Ctrl+Shift+Space".to_string(),
+            wellness_enabled: false,
+            wellness_dnd_fullscreen: true,
+            auto_check_updates: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveStatus {
+    pub tracking_paused: bool,
+    pub is_afk: bool,
+    pub is_fullscreen: bool,
+    pub current_app_name: Option<String>,
+    pub current_category_name: Option<String>,
+    pub current_category_color: Option<String>,
+    pub current_source: Option<String>,
+    pub current_window_title: Option<String>,
+    pub current_session_seconds: i64,
+    pub today_total_seconds: i64,
+    pub windhawk_connected: bool,
+    pub windhawk_mod_key: Option<String>,
+    pub windhawk_from_art: bool,
+    pub accent_c1: String,
+    pub accent_c2: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccentThemeEvent {
+    pub c1: String,
+    pub c2: String,
+    pub windhawk_connected: bool,
+    pub mod_key: Option<String>,
+    pub from_album_art: bool,
+}

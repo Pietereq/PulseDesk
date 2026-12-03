@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+:root {
+  --c1: #4C8BF5;
+  --c2: #7E57FF;
+  --bg: #090b10;
+  --panel: rgba(16, 20, 30, 0.76);
+  --panel-solid: #111521;
+  --panel-hi: rgba(24, 30, 44, 0.88);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-hi: rgba(255, 255, 255, 0.16);
+  --text: #eef2ff;
+  --muted: #8b95b0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Live Dynamic Island ambient glow synced to --c1 and --c2 */
+.ambient-aura {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(720px 440px at 14% -6%, color-mix(in srgb, var(--c1) 24%, transparent), transparent 70%),
+    radial-gradient(680px 440px at 88% 2%, color-mix(in srgb, var(--c2) 20%, transparent), transparent 70%),
+    radial-gradient(900px 520px at 50% 108%, color-mix(in srgb, var(--c1) 11%, transparent), transparent 70%);
+  transition: background 0.4s ease;
+}
+
+.glass-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+  border-radius: 16px;
+}
+
+.glass-card-hover {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+  border-radius: 16px;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.15s ease;
+}
+
+.glass-card-hover:hover {
+  border-color: var(--border-hi);
+  background: var(--panel-hi);
+}
+
+.accent-bg {
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+}
+
+.accent-pill {
+  background: color-mix(in srgb, var(--c1) 20%, rgba(255, 255, 255, 0.04));
+  border: 1px solid color-mix(in srgb, var(--c1) 55%, rgba(255, 255, 255, 0.12));
+  color: #eef2ff;
+}
+
+.accent-glow {
+  box-shadow: 0 0 26px color-mix(in srgb, var(--c1) 42%, transparent);
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* Date input & select dark color scheme */
+input[type="date"],
+select {
+  color-scheme: dark;
+}
+
+select option {
+  background-color: #111521;
+  color: #eef2ff;
+}
+
+@keyframes pillDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-pill-drop {
+  animation: pillDrop 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

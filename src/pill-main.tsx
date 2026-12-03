@@ -3,7 +3,8 @@ import ReactDOM from 'react-dom/client';
 import { listen } from '@tauri-apps/api/event';
 import { Activity, Bell, Check, Clock, Droplets, Eye, VolumeX } from 'lucide-react';
 import { api } from './lib/api';
-import type { AccentThemeEvent, WellnessPillPayload } from './types';
+import { applyThemeAttributes } from './lib/themes';
+import type { AccentThemeEvent, AppSettings, WellnessPillPayload } from './types';
 import './styles/theme.css';
 
 const PILL_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -18,6 +19,7 @@ const WellnessPillApp: React.FC = () => {
 
   useEffect(() => {
     api.getCurrentPill().then((p) => p && setPayload(p));
+    api.getSettings().then((st) => applyThemeAttributes(st.theme, st.density));
     api.getLiveStatus().then((st) => {
       document.documentElement.style.setProperty('--c1', st.accentC1);
       document.documentElement.style.setProperty('--c2', st.accentC2);
@@ -31,6 +33,10 @@ const WellnessPillApp: React.FC = () => {
     listen<AccentThemeEvent>('theme:accent-updated', (ev) => {
       document.documentElement.style.setProperty('--c1', ev.payload.c1);
       document.documentElement.style.setProperty('--c2', ev.payload.c2);
+    }).then((u) => unsubs.push(u));
+
+    listen<AppSettings>('settings:updated', (ev) => {
+      applyThemeAttributes(ev.payload.theme, ev.payload.density);
     }).then((u) => unsubs.push(u));
 
     return () => unsubs.forEach((u) => u());
@@ -48,21 +54,22 @@ const WellnessPillApp: React.FC = () => {
   return (
     <div className="w-screen h-screen flex items-center justify-center p-2 bg-transparent">
       <div
-        className="animate-pill-drop w-full max-w-[424px] rounded-[24px] px-4 py-3 flex items-center gap-3.5 text-white shadow-2xl"
+        className="animate-pill-drop w-full max-w-[424px] rounded-2xl px-4 py-3 flex items-center gap-3.5 shadow-2xl border"
         style={{
-          background: 'rgba(11, 14, 22, 0.94)',
-          border: '1px solid color-mix(in srgb, var(--c1) 55%, rgba(255,255,255,0.18))',
-          boxShadow:
-            '0 14px 38px rgba(0,0,0,0.65), 0 0 24px color-mix(in srgb, var(--c1) 35%, transparent)',
+          background: 'var(--modal-bg)',
+          borderColor: 'var(--border-strong)',
+          color: 'var(--text)',
         }}
       >
-        <div className="w-10 h-10 rounded-2xl accent-bg flex items-center justify-center shrink-0 border border-white/25">
-          <Icon className="w-5 h-5 text-white" />
+        <div className="w-9 h-9 rounded-xl accent-bg flex items-center justify-center shrink-0">
+          <Icon className="w-4 h-4 text-white" />
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="text-[13.5px] font-bold leading-tight truncate">{payload.title}</div>
-          <div className="text-[11px] text-[#9aa4bf] line-clamp-2 leading-snug mt-0.5">
+          <div className="text-[13px] font-semibold leading-tight truncate text-[var(--text)]">
+            {payload.title}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-snug mt-0.5">
             {payload.message}
           </div>
         </div>
@@ -71,21 +78,21 @@ const WellnessPillApp: React.FC = () => {
           <button
             onClick={() => act('done')}
             title="Zrobione"
-            className="p-2 rounded-xl accent-bg text-white cursor-pointer hover:brightness-110 transition"
+            className="p-2 rounded-lg accent-bg text-white cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => act('snooze')}
             title="Przypomnij za 10 min"
-            className="p-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-[#cbd5e1] cursor-pointer transition"
+            className="pd-btn p-2 rounded-lg cursor-pointer"
           >
             <Clock className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => act('mute_today')}
             title="Wycisz na dziś"
-            className="p-2 rounded-xl bg-white/[0.06] hover:bg-rose-500/25 text-[#8b95b0] hover:text-rose-200 cursor-pointer transition"
+            className="pd-btn p-2 rounded-lg hover:text-rose-500 cursor-pointer"
           >
             <VolumeX className="w-3.5 h-3.5" />
           </button>

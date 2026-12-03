@@ -8,6 +8,7 @@ use parking_lot::{Mutex, RwLock};
 use crate::db::Database;
 use crate::games::GameCatalog;
 use crate::models::{AppSettings, LiveStatus, WellnessPillPayload};
+use crate::windhawk::{self, Rgb};
 
 pub struct WellnessRuntime {
     pub active_seconds_map: HashMap<i64, i64>,
@@ -42,8 +43,17 @@ impl AppState {
     pub fn new(db: Arc<Database>, assets_dir: PathBuf) -> Self {
         let settings = db.get_settings();
         let catalog = GameCatalog::scan(&assets_dir);
-        let c1 = settings.manual_accent_c1.clone();
-        let c2 = settings.manual_accent_c2.clone();
+        let fb1 = Rgb::from_hex(&settings.manual_accent_c1).unwrap_or(Rgb::new(0x3B, 0x82, 0xF6));
+        let fb2 = Rgb::from_hex(&settings.manual_accent_c2).unwrap_or(Rgb::new(0x60, 0xA5, 0xFA));
+        let wh = windhawk::poll(fb1, fb2);
+        let (c1, c2) = if settings.sync_windhawk_color && wh.connected {
+            (wh.primary.to_hex(), wh.secondary.to_hex())
+        } else {
+            (
+                settings.manual_accent_c1.clone(),
+                settings.manual_accent_c2.clone(),
+            )
+        };
         let today_total = db.get_today_total_seconds();
 
         Self {
@@ -64,9 +74,9 @@ impl AppState {
                 current_window_title: None,
                 current_session_seconds: 0,
                 today_total_seconds: today_total,
-                windhawk_connected: false,
-                windhawk_mod_key: None,
-                windhawk_from_art: false,
+                windhawk_connected: wh.connected,
+                windhawk_mod_key: wh.mod_key,
+                windhawk_from_art: wh.from_album_art,
                 accent_c1: c1,
                 accent_c2: c2,
             }),

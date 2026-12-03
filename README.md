@@ -51,7 +51,7 @@
 | 📅 **Kalendarz zakresu dat i Pory Dnia** | Wybierz dowolny przedział od–do (np. *12 lutego → 25 marca*), analizuj rozkład godzinowy `00:00–23:00` (szczyt / najmniej aktywne godziny), pory dnia (*Poranek / Popołudnie / Wieczór / Noc*), dni tygodnia, **Oś czasu dnia** oraz **Heat-mapę GitHub-style**. |
 | 📋 **Tablica Zadań (Kanban — styl Trello)** | Przeciąganie kart Drag & Drop między kolumnami, własne kolumny, priorytety, kolorowe etykiety, terminy i **checklisty podzadań** z paskiem postępu. |
 | 💧 **Opcjonalna pigułka przypomnień** | Dyskretny overlay w stylu wyspy na górze ekranu (*Woda, Przerwa dla oczu 20-20-20, Rozciąganie*) z globalnym przełącznikiem **ON/OFF** i trybem ciszy w grach pełnoekranowych. |
-| 🎨 **Sync z Dynamic Island (Windhawk)** | Na żywo odczytuje `liveArtColor` i `liveArtColor2` z rejestru Windhawk (`dynamic-island-fork`) i dopasowuje dwutonową aurę akcentu dashboardu w czasie rzeczywistym. |
+| 🎨 **6 motywów + Sync z Dynamic Island** | Wybieraj między **Obsidian Pro**, **OLED Carbon**, **Graphite Studio**, **Nordic Slate**, jasnym **Daylight Paper** i **Dynamic Island**, zmieniaj gęstość UI i synchronizuj akcent na żywo z `liveArtColor` z Windhawk. |
 | 🔄 **Wbudowany Auto-Updater (GitHub)** | Automatycznie sprawdza nowe wydania na GitHub Releases, wyświetla elegancki baner z opisem zmian, pobiera instalator z paskiem postępu i aktualizuje aplikację jednym kliknięciem. |
 
 ---

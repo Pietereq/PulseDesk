@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
   Bell,
+  Check,
   CheckCircle2,
   Database,
   Download,
@@ -17,12 +18,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { ACCENT_PRESETS, THEMES } from '../lib/themes';
 import type {
   AppSettings,
   Category,
   CategoryRule,
   LiveStatus,
   ReminderRule,
+  ThemeId,
   UpdateInfo,
   UpdateProgress,
 } from '../types';
@@ -38,6 +41,7 @@ interface Props {
   updateProgress: UpdateProgress | null;
   onUpdateFound: (info: UpdateInfo) => void;
   onInstallUpdate: (info: UpdateInfo) => void;
+  onQuickApplyTheme: (theme: ThemeId, density?: string) => Promise<void>;
   onSaveSettings: (s: AppSettings) => Promise<void>;
   onCategoriesChanged: () => Promise<void>;
 }
@@ -53,6 +57,7 @@ export const SettingsPage: React.FC<Props> = ({
   updateProgress,
   onUpdateFound,
   onInstallUpdate,
+  onQuickApplyTheme,
   onSaveSettings,
   onCategoriesChanged,
 }) => {
@@ -60,18 +65,16 @@ export const SettingsPage: React.FC<Props> = ({
   const [reminders, setReminders] = useState<ReminderRule[]>([]);
   const [rules, setRules] = useState<CategoryRule[]>([]);
   const [dbPath, setDbPath] = useState('');
-  const [appVersion, setAppVersion] = useState('1.0.0');
+  const [appVersion, setAppVersion] = useState('1.0.1');
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // New rule state
   const [ruleMatchType, setRuleMatchType] = useState('exe');
   const [rulePattern, setRulePattern] = useState('');
   const [ruleCatId, setRuleCatId] = useState<number>(categories[0]?.id ?? 1);
   const [ruleDisplayName, setRuleDisplayName] = useState('');
 
-  // New reminder state
   const [remTitle, setRemTitle] = useState('');
   const [remMessage, setRemMessage] = useState('');
   const [remInterval, setRemInterval] = useState(45);
@@ -98,6 +101,10 @@ export const SettingsPage: React.FC<Props> = ({
     setAppVersion(ver);
   };
 
+  useEffect(() => {
+    loadAux();
+  }, []);
+
   const handleCheckUpdates = async () => {
     setCheckingUpdates(true);
     setUpdateCheckMsg(null);
@@ -116,10 +123,6 @@ export const SettingsPage: React.FC<Props> = ({
     }
   };
 
-  useEffect(() => {
-    loadAux();
-  }, []);
-
   const handleSave = async () => {
     try {
       await onSaveSettings(form);
@@ -127,6 +130,17 @@ export const SettingsPage: React.FC<Props> = ({
     } catch (e) {
       showToast(`Błąd zapisu: ${String(e)}`);
     }
+  };
+
+  const handlePickAccentPreset = async (c1: string, c2: string) => {
+    const next: AppSettings = {
+      ...form,
+      syncWindhawkColor: false,
+      manualAccentC1: c1,
+      manualAccentC2: c2,
+    };
+    setForm(next);
+    await onSaveSettings(next);
   };
 
   const handleAddRule = async () => {
@@ -164,22 +178,229 @@ export const SettingsPage: React.FC<Props> = ({
   return (
     <div className="flex flex-col gap-5 max-w-5xl">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl accent-bg text-white text-xs font-bold shadow-xl">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg accent-bg text-xs font-semibold shadow-xl">
           {toast}
         </div>
       )}
 
-      {/* 1. Wellness Pill (Optional Toggle) */}
-      <section className="glass-card p-5 flex flex-col gap-4">
+      {/* 1. THEME GALLERY & APPEARANCE STUDIO */}
+      <section className="pd-card p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2.5">
+            <Palette className="w-5 h-5" style={{ color: 'var(--c1)' }} />
+            <div>
+              <h3 className="text-[15px] font-semibold text-[var(--text)]">
+                Motyw interfejsu i styl wizualny
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Wybierz jeden z 6 dopracowanych motywów — zmiany stosowane są natychmiast
+              </p>
+            </div>
+          </div>
+
+          {/* Density switcher */}
+          <div className="flex items-center gap-0.5 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] text-xs">
+            {[
+              { id: 'comfortable', label: 'Komfortowy' },
+              { id: 'compact', label: 'Kompaktowy' },
+            ].map((d) => (
+              <button
+                key={d.id}
+                onClick={() => onQuickApplyTheme(form.theme, d.id)}
+                className={`px-2.5 py-1 rounded-md font-medium cursor-pointer transition ${
+                  form.density === d.id
+                    ? 'accent-pill font-semibold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)] border border-transparent'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 6 Visual Theme Cards with miniature live UI preview */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {THEMES.map((t) => {
+            const active = form.theme === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => onQuickApplyTheme(t.id)}
+                className="text-left p-3 rounded-xl border transition cursor-pointer flex flex-col gap-2.5"
+                style={{
+                  background: active ? 'var(--accent-soft)' : 'var(--surface-subtle)',
+                  borderColor: active ? 'var(--c1)' : 'var(--border)',
+                }}
+              >
+                {/* Miniature UI wireframe preview */}
+                <div
+                  className="h-20 rounded-lg border overflow-hidden flex"
+                  style={{ background: t.preview.bg, borderColor: t.preview.border }}
+                >
+                  <div
+                    className="w-10 h-full border-r p-1.5 flex flex-col gap-1"
+                    style={{ background: t.preview.sidebar, borderColor: t.preview.border }}
+                  >
+                    <div
+                      className="w-3.5 h-3.5 rounded-[4px]"
+                      style={{ background: t.preview.accent }}
+                    />
+                    <div className="h-1.5 w-6 rounded-full mt-1" style={{ background: t.preview.border }} />
+                    <div className="h-1.5 w-5 rounded-full" style={{ background: t.preview.border }} />
+                    <div className="h-1.5 w-6 rounded-full" style={{ background: t.preview.border }} />
+                  </div>
+                  <div className="flex-1 p-2 flex flex-col gap-1.5">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[0, 1, 2].map((i) => (
+                        <div
+                          key={i}
+                          className="h-5 rounded-[4px] border p-1 flex items-center"
+                          style={{ background: t.preview.card, borderColor: t.preview.border }}
+                        >
+                          <div
+                            className="h-1.5 w-6 rounded-full"
+                            style={{
+                              background: i === 0 ? t.preview.accent : t.preview.text,
+                              opacity: i === 0 ? 0.9 : 0.35,
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div
+                      className="flex-1 rounded-[4px] border p-1.5 flex items-end gap-1"
+                      style={{ background: t.preview.card, borderColor: t.preview.border }}
+                    >
+                      {[45, 70, 55, 90, 62, 78, 50].map((h, i) => (
+                        <div
+                          key={i}
+                          className="flex-1 rounded-t-[2px]"
+                          style={{
+                            height: `${h}%`,
+                            background: i === 3 ? t.preview.accent : t.preview.border,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] font-semibold text-[var(--text)] flex items-center gap-1.5">
+                      {t.name}
+                      {t.isLight && (
+                        <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)] font-medium">
+                          Jasny
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                      {t.subtitle}
+                    </div>
+                  </div>
+                  {active && (
+                    <span className="w-5 h-5 rounded-full accent-bg flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3 text-white" />
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Accent Color Controls + Windhawk */}
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col gap-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <label className="inline-flex items-center gap-2.5 text-xs text-[var(--text)] font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.syncWindhawkColor}
+                onChange={async (e) => {
+                  const next = { ...form, syncWindhawkColor: e.target.checked };
+                  setForm(next);
+                  await onSaveSettings(next);
+                  showToast(
+                    e.target.checked
+                      ? 'Włączono synchronizację koloru z Dynamic Island!'
+                      : 'Przełączono na ręczny kolor akcentu.'
+                  );
+                }}
+                className="accent-[var(--c1)] w-4 h-4"
+              />
+              Synchronizuj akcent z Windhawk Dynamic Island (liveArtColor)
+            </label>
+
+            <span className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0"
+                style={{ background: liveStatus?.accentC1 ?? 'var(--c1)' }}
+              />
+              <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--c1)' }} />
+              {liveStatus?.windhawkConnected
+                ? `${liveStatus.windhawkModKey} • ${liveStatus.accentC1}${liveStatus.windhawkFromArt ? ' (liveArtColor)' : ''}`
+                : 'Brak aktywnego moda Windhawk'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-[var(--text-muted)] mr-1">Paleta akcentu:</span>
+            {ACCENT_PRESETS.map((p) => {
+              const isSelected =
+                !form.syncWindhawkColor &&
+                form.manualAccentC1.toLowerCase() === p.c1.toLowerCase();
+              return (
+                <button
+                  key={p.name}
+                  onClick={() => handlePickAccentPreset(p.c1, p.c2)}
+                  className={`px-2.5 py-1 rounded-md border text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition ${
+                    isSelected
+                      ? 'border-[var(--text)] bg-[var(--surface-active)] text-[var(--text)]'
+                      : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <span className="w-3 h-3 rounded-full" style={{ background: p.c1 }} />
+                  {p.name}
+                </button>
+              );
+            })}
+
+            <label className="ml-auto inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+              Własny:
+              <input
+                type="color"
+                value={form.manualAccentC1}
+                onChange={async (e) => {
+                  const val = e.target.value;
+                  const next = {
+                    ...form,
+                    syncWindhawkColor: false,
+                    manualAccentC1: val,
+                    manualAccentC2: val,
+                  };
+                  setForm(next);
+                  await onSaveSettings(next);
+                }}
+                className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
+              />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Wellness Pill (Optional Toggle) */}
+      <section className="pd-card p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-2.5">
             <Bell className="w-5 h-5" style={{ color: 'var(--c1)' }} />
             <div>
-              <h3 className="text-[15px] font-bold text-white">
+              <h3 className="text-[15px] font-semibold text-[var(--text)]">
                 Dyskretne przypomnienia (Wellness Pill Overlay)
               </h3>
-              <p className="text-xs text-[#8b95b0]">
-                Opcjonalna pigułka wysuwająca się na górze ekranu (woda, przerwa dla oczu, rozciąganie)
+              <p className="text-xs text-[var(--text-muted)]">
+                Opcjonalna pigułka na górze ekranu (woda, przerwa dla oczu, rozciąganie)
               </p>
             </div>
           </div>
@@ -187,11 +408,11 @@ export const SettingsPage: React.FC<Props> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={() => api.testWellnessPill()}
-              className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white cursor-pointer"
+              className="pd-btn px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
             >
               Przetestuj pigułkę
             </button>
-            <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs font-semibold">
+            <label className="pd-btn inline-flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-lg text-xs font-medium">
               <input
                 type="checkbox"
                 checked={form.wellnessEnabled}
@@ -203,22 +424,21 @@ export const SettingsPage: React.FC<Props> = ({
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs text-[#cbd5e1] cursor-pointer">
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
           <input
             type="checkbox"
             checked={form.wellnessDndFullscreen}
             onChange={(e) => setForm({ ...form, wellnessDndFullscreen: e.target.checked })}
             className="accent-[var(--c1)]"
           />
-          Nie przeszkadzaj w grach i filmach pełnoekranowych (odłóż pigułkę do wyjścia z pełnego ekranu)
+          Nie przeszkadzaj w grach i filmach pełnoekranowych
         </label>
 
-        {/* Reminders list */}
         <div className="flex flex-col gap-2">
           {reminders.map((r) => (
             <div
               key={r.id}
-              className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.07] flex flex-wrap items-center justify-between gap-3"
+              className="p-3 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <input
@@ -238,13 +458,13 @@ export const SettingsPage: React.FC<Props> = ({
                   className="accent-[var(--c1)] w-4 h-4"
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white">{r.title}</div>
-                  <div className="text-[11px] text-[#8b95b0] truncate">{r.message}</div>
+                  <div className="text-xs font-semibold text-[var(--text)]">{r.title}</div>
+                  <div className="text-[11px] text-[var(--text-muted)] truncate">{r.message}</div>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-[#8b95b0]">co</span>
+                <span className="text-[11px] text-[var(--text-muted)]">co</span>
                 <input
                   type="number"
                   min={5}
@@ -262,15 +482,15 @@ export const SettingsPage: React.FC<Props> = ({
                     });
                     await loadAux();
                   }}
-                  className="w-16 px-2 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-xs text-white text-center outline-none"
+                  className="pd-input w-16 px-2 py-1 rounded-md text-xs text-center tabular-nums"
                 />
-                <span className="text-[11px] text-[#8b95b0]">min</span>
+                <span className="text-[11px] text-[var(--text-muted)]">min</span>
                 <button
                   onClick={async () => {
                     await api.deleteReminder(r.id);
                     await loadAux();
                   }}
-                  className="p-1.5 text-[#64748b] hover:text-rose-400 cursor-pointer"
+                  className="p-1.5 text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -278,19 +498,18 @@ export const SettingsPage: React.FC<Props> = ({
             </div>
           ))}
 
-          {/* Add new reminder */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
             <input
               value={remTitle}
               onChange={(e) => setRemTitle(e.target.value)}
               placeholder="Nowe przypomnienie (np. Postawa)"
-              className="sm:col-span-4 px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none"
+              className="pd-input sm:col-span-4 px-3 py-2 rounded-lg text-xs"
             />
             <input
               value={remMessage}
               onChange={(e) => setRemMessage(e.target.value)}
               placeholder="Treść wiadomości..."
-              className="sm:col-span-5 px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none"
+              className="pd-input sm:col-span-5 px-3 py-2 rounded-lg text-xs"
             />
             <input
               type="number"
@@ -298,11 +517,11 @@ export const SettingsPage: React.FC<Props> = ({
               max={240}
               value={remInterval}
               onChange={(e) => setRemInterval(Number(e.target.value) || 30)}
-              className="sm:col-span-1 px-2 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white text-center outline-none"
+              className="pd-input sm:col-span-1 px-2 py-2 rounded-lg text-xs text-center tabular-nums"
             />
             <button
               onClick={handleAddReminder}
-              className="sm:col-span-2 px-3 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+              className="pd-btn sm:col-span-2 px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" /> Dodaj
             </button>
@@ -310,74 +529,23 @@ export const SettingsPage: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* 2. Appearance & Windhawk Dynamic Island Sync */}
-      <section className="glass-card p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2.5">
-            <Palette className="w-5 h-5" style={{ color: 'var(--c1)' }} />
-            <div>
-              <h3 className="text-[15px] font-bold text-white">Wygląd i synchronizacja z Dynamic Island</h3>
-              <p className="text-xs text-[#8b95b0]">
-                Odczyt <code className="text-[#cbd5e1]">liveArtColor</code> / <code className="text-[#cbd5e1]">liveArtColor2</code> z rejestru Windhawk
-              </p>
-            </div>
-          </div>
-
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-white/[0.05] border border-white/10 flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--c1)' }} />
-            {liveStatus?.windhawkConnected
-              ? `Wykryto: ${liveStatus.windhawkModKey}`
-              : 'Nie wykryto moda Windhawk'}
-          </span>
-        </div>
-
-        <label className="inline-flex items-center gap-2.5 text-xs text-white font-semibold cursor-pointer">
-          <input
-            type="checkbox"
-            checked={form.syncWindhawkColor}
-            onChange={(e) => setForm({ ...form, syncWindhawkColor: e.target.checked })}
-            className="accent-[var(--c1)] w-4 h-4"
-          />
-          Automatycznie synchronizuj kolor akcentu z Dynamic Island (liveArtColor)
-        </label>
-
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          <label className="flex items-center gap-2 text-[#cbd5e1]">
-            Akcent podstawowy (fallback):
-            <input
-              type="color"
-              value={form.manualAccentC1}
-              onChange={(e) => setForm({ ...form, manualAccentC1: e.target.value })}
-              className="w-8 h-8 rounded cursor-pointer bg-transparent border-0"
-            />
-            <span className="font-mono text-[#8b95b0]">{form.manualAccentC1}</span>
-          </label>
-          <label className="flex items-center gap-2 text-[#cbd5e1]">
-            Akcent dodatkowy:
-            <input
-              type="color"
-              value={form.manualAccentC2}
-              onChange={(e) => setForm({ ...form, manualAccentC2: e.target.value })}
-              className="w-8 h-8 rounded cursor-pointer bg-transparent border-0"
-            />
-            <span className="font-mono text-[#8b95b0]">{form.manualAccentC2}</span>
-          </label>
-        </div>
-      </section>
-
       {/* 3. Windows Integration, Autostart, Shortcut & AFK */}
-      <section className="glass-card p-5 flex flex-col gap-4">
+      <section className="pd-card p-5 flex flex-col gap-4">
         <div className="flex items-center gap-2.5">
           <Keyboard className="w-5 h-5" style={{ color: 'var(--c1)' }} />
           <div>
-            <h3 className="text-[15px] font-bold text-white">Integracja z Windows i wykrywanie AFK</h3>
-            <p className="text-xs text-[#8b95b0]">Autostart w trayu, skrót globalny i inteligentne pauzowanie</p>
+            <h3 className="text-[15px] font-semibold text-[var(--text)]">
+              Integracja z Windows i wykrywanie AFK
+            </h3>
+            <p className="text-xs text-[var(--text-muted)]">
+              Autostart w trayu, skrót globalny i inteligentne pauzowanie
+            </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div className="flex flex-col gap-2.5">
-            <label className="inline-flex items-center gap-2 text-white cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[var(--text)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.autostartEnabled}
@@ -386,7 +554,7 @@ export const SettingsPage: React.FC<Props> = ({
               />
               Uruchamiaj automatycznie ze startem Windows
             </label>
-            <label className="inline-flex items-center gap-2 text-[#cbd5e1] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.startMinimized}
@@ -396,18 +564,18 @@ export const SettingsPage: React.FC<Props> = ({
               Startuj po cichu zminimalizowany w zasobniku (tray)
             </label>
             <div className="flex items-center gap-2 pt-1">
-              <span className="text-[#8b95b0]">Globalny skrót pokaż/ukryj:</span>
+              <span className="text-[var(--text-muted)]">Globalny skrót pokaż/ukryj:</span>
               <input
                 value={form.globalShortcut}
                 onChange={(e) => setForm({ ...form, globalShortcut: e.target.value })}
-                className="px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/10 text-white font-mono outline-none w-44"
+                className="pd-input px-3 py-1.5 rounded-lg font-mono w-44"
               />
             </div>
           </div>
 
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center gap-2">
-              <span className="text-[#8b95b0]">Próg bezczynności AFK (sekundy):</span>
+              <span className="text-[var(--text-muted)]">Próg bezczynności AFK (sekundy):</span>
               <input
                 type="number"
                 min={30}
@@ -416,19 +584,19 @@ export const SettingsPage: React.FC<Props> = ({
                 onChange={(e) =>
                   setForm({ ...form, afkThresholdSec: Math.max(30, Number(e.target.value) || 180) })
                 }
-                className="w-24 px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/10 text-white font-mono outline-none"
+                className="pd-input w-24 px-3 py-1.5 rounded-lg font-mono tabular-nums"
               />
             </div>
-            <label className="inline-flex items-center gap-2 text-[#cbd5e1] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.ignoreAfkOnAudio}
                 onChange={(e) => setForm({ ...form, ignoreAfkOnAudio: e.target.checked })}
                 className="accent-[var(--c1)] w-4 h-4"
               />
-              Nie oznaczaj AFK, gdy gra dźwięk (np. film na YouTube / Netflix)
+              Nie oznaczaj AFK, gdy gra dźwięk (np. YouTube / Netflix)
             </label>
-            <label className="inline-flex items-center gap-2 text-[#cbd5e1] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.ignoreAfkOnFullscreen}
@@ -443,7 +611,7 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="pt-2">
           <button
             onClick={handleSave}
-            className="px-5 py-2.5 rounded-xl accent-bg text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer shadow-md"
+            className="px-4 py-2 rounded-lg accent-bg text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
           >
             <Save className="w-4 h-4" />
             Zapisz wszystkie ustawienia
@@ -452,13 +620,15 @@ export const SettingsPage: React.FC<Props> = ({
       </section>
 
       {/* 4. Custom Category Rules */}
-      <section className="glass-card p-5 flex flex-col gap-4">
+      <section className="pd-card p-5 flex flex-col gap-4">
         <div className="flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-emerald-400" />
+          <ShieldCheck className="w-5 h-5 text-emerald-500" />
           <div>
-            <h3 className="text-[15px] font-bold text-white">Reguły kategoryzacji aplikacji i kart</h3>
-            <p className="text-xs text-[#8b95b0]">
-              Dodaj własne dopasowania (po nazwie pliku .exe, fragmencie tytułu okna/karty lub ścieżce)
+            <h3 className="text-[15px] font-semibold text-[var(--text)]">
+              Reguły kategoryzacji aplikacji i kart
+            </h3>
+            <p className="text-xs text-[var(--text-muted)]">
+              Dodaj własne dopasowania po nazwie `.exe`, fragmencie tytułu okna/karty lub ścieżce
             </p>
           </div>
         </div>
@@ -467,7 +637,7 @@ export const SettingsPage: React.FC<Props> = ({
           <select
             value={ruleMatchType}
             onChange={(e) => setRuleMatchType(e.target.value)}
-            className="sm:col-span-2 px-2.5 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none"
+            className="pd-input sm:col-span-2 px-2.5 py-2 rounded-lg text-xs"
           >
             <option value="exe">Proces (.exe)</option>
             <option value="title_contains">Tytuł zawiera</option>
@@ -478,18 +648,18 @@ export const SettingsPage: React.FC<Props> = ({
             value={rulePattern}
             onChange={(e) => setRulePattern(e.target.value)}
             placeholder="np. blender.exe lub antigravity"
-            className="sm:col-span-3 px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none"
+            className="pd-input sm:col-span-3 px-3 py-2 rounded-lg text-xs"
           />
           <input
             value={ruleDisplayName}
             onChange={(e) => setRuleDisplayName(e.target.value)}
             placeholder="Własna nazwa (opcjonalnie)"
-            className="sm:col-span-3 px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none"
+            className="pd-input sm:col-span-3 px-3 py-2 rounded-lg text-xs"
           />
           <select
             value={ruleCatId}
             onChange={(e) => setRuleCatId(Number(e.target.value))}
-            className="sm:col-span-2 px-2.5 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none"
+            className="pd-input sm:col-span-2 px-2.5 py-2 rounded-lg text-xs"
           >
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -499,32 +669,32 @@ export const SettingsPage: React.FC<Props> = ({
           </select>
           <button
             onClick={handleAddRule}
-            className="sm:col-span-2 px-3 py-2 rounded-xl accent-pill text-xs font-semibold cursor-pointer"
+            className="sm:col-span-2 px-3 py-2 rounded-lg accent-pill text-xs font-semibold cursor-pointer"
           >
             + Dodaj regułę
           </button>
         </div>
 
-        <div className="max-h-60 overflow-y-auto divide-y divide-white/[0.06] pr-1">
+        <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border-subtle)] pr-1">
           {rules.map((r) => {
             const cat = categories.find((c) => c.id === r.categoryId);
             return (
               <div key={r.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="px-2 py-0.5 rounded bg-white/[0.06] text-[#9aa4bf] font-mono text-[10.5px]">
+                  <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono text-[10.5px]">
                     {r.matchType}
                   </span>
-                  <span className="font-mono text-white truncate">{r.pattern}</span>
+                  <span className="font-mono text-[var(--text)] truncate">{r.pattern}</span>
                   {r.overrideDisplayName && (
-                    <span className="text-[#8b95b0]">→ {r.overrideDisplayName}</span>
+                    <span className="text-[var(--text-muted)]">→ {r.overrideDisplayName}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span
                     className="px-2 py-0.5 rounded text-[11px] font-semibold"
                     style={{
-                      background: `${cat?.color ?? '#64748b'}25`,
-                      color: cat?.color ?? '#cbd5e1',
+                      background: `${cat?.color ?? '#64748b'}22`,
+                      color: cat?.color ?? 'var(--text-secondary)',
                     }}
                   >
                     {cat?.name ?? 'Inne'}
@@ -534,7 +704,7 @@ export const SettingsPage: React.FC<Props> = ({
                       await api.deleteRule(r.id);
                       await loadAux();
                     }}
-                    className="text-[#64748b] hover:text-rose-400 cursor-pointer"
+                    className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -546,17 +716,22 @@ export const SettingsPage: React.FC<Props> = ({
       </section>
 
       {/* 5. GitHub Updates */}
-      <section className="glass-card p-5 flex flex-col gap-4">
+      <section className="pd-card p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-2.5">
             <ArrowUpCircle className="w-5 h-5" style={{ color: 'var(--c1)' }} />
             <div>
-              <h3 className="text-[15px] font-bold text-white">Aktualizacje z GitHub Releases</h3>
-              <p className="text-xs text-[#8b95b0]">
-                Zainstalowana wersja: <strong className="text-white font-mono">v{appVersion}</strong> • Repozytorium:{' '}
+              <h3 className="text-[15px] font-semibold text-[var(--text)]">
+                Aktualizacje z GitHub Releases
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Zainstalowana wersja:{' '}
+                <strong className="text-[var(--text)] font-mono">v{appVersion}</strong> •
+                Repozytorium:{' '}
                 <button
                   onClick={() => api.openExternalUrl('https://github.com/Pietereq/PulseDesk')}
-                  className="text-[#93c5fd] hover:underline cursor-pointer inline-flex items-center gap-1"
+                  className="hover:underline cursor-pointer inline-flex items-center gap-1"
+                  style={{ color: 'var(--c1)' }}
                 >
                   Pietereq/PulseDesk
                   <ExternalLink className="w-3 h-3" />
@@ -569,7 +744,7 @@ export const SettingsPage: React.FC<Props> = ({
             <button
               onClick={handleCheckUpdates}
               disabled={checkingUpdates}
-              className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              className="pd-btn px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {checkingUpdates ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -583,7 +758,7 @@ export const SettingsPage: React.FC<Props> = ({
               <button
                 onClick={() => onInstallUpdate(updateInfo)}
                 disabled={installingUpdate}
-                className="px-3.5 py-2 rounded-xl accent-bg text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-3.5 py-2 rounded-lg accent-bg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
                 {installingUpdate
@@ -594,7 +769,7 @@ export const SettingsPage: React.FC<Props> = ({
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-2.5 text-xs text-[#cbd5e1] cursor-pointer">
+        <label className="inline-flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer">
           <input
             type="checkbox"
             checked={form.autoCheckUpdates}
@@ -605,20 +780,22 @@ export const SettingsPage: React.FC<Props> = ({
         </label>
 
         {updateCheckMsg && (
-          <div className="text-xs px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-[#dce3f5] flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <div className="text-xs px-3 py-2 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             <span>{updateCheckMsg}</span>
           </div>
         )}
       </section>
 
       {/* 6. Privacy, SQLite Location & Export */}
-      <section className="glass-card p-5 flex flex-col gap-3">
+      <section className="pd-card p-5 flex flex-col gap-3">
         <div className="flex items-center gap-2.5">
-          <Database className="w-5 h-5 text-cyan-400" />
+          <Database className="w-5 h-5 text-cyan-500" />
           <div>
-            <h3 className="text-[15px] font-bold text-white">Prywatność, baza SQLite i eksport</h3>
-            <p className="text-xs text-[#8b95b0] font-mono break-all mt-0.5">{dbPath}</p>
+            <h3 className="text-[15px] font-semibold text-[var(--text)]">
+              Prywatność, baza SQLite i eksport
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] font-mono break-all mt-0.5">{dbPath}</p>
           </div>
         </div>
 
@@ -628,7 +805,7 @@ export const SettingsPage: React.FC<Props> = ({
               const out = await api.exportCsv(startDate, endDate);
               showToast(`Wyeksportowano CSV: ${out}`);
             }}
-            className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-2 cursor-pointer"
+            className="pd-btn px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Eksportuj wybrany zakres do CSV
@@ -639,7 +816,7 @@ export const SettingsPage: React.FC<Props> = ({
               const out = await api.backupSqlite();
               showToast(`Kopia bazy zapisana: ${out}`);
             }}
-            className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-2 cursor-pointer"
+            className="pd-btn px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
           >
             <Database className="w-3.5 h-3.5" />
             Utwórz kopię zapasową bazy (.db)

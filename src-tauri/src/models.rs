@@ -248,6 +248,14 @@ fn default_true() -> bool {
     true
 }
 
+fn default_theme() -> String {
+    "obsidian".to_string()
+}
+
+fn default_density() -> String {
+    "comfortable".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -264,6 +272,10 @@ pub struct AppSettings {
     pub wellness_dnd_fullscreen: bool,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default = "default_density")]
+    pub density: String,
 }
 
 impl Default for AppSettings {
@@ -273,14 +285,16 @@ impl Default for AppSettings {
             ignore_afk_on_audio: true,
             ignore_afk_on_fullscreen: true,
             sync_windhawk_color: true,
-            manual_accent_c1: "#4C8BF5".to_string(),
-            manual_accent_c2: "#7E57FF".to_string(),
+            manual_accent_c1: "#3B82F6".to_string(),
+            manual_accent_c2: "#6366F1".to_string(),
             autostart_enabled: false,
             start_minimized: true,
             global_shortcut: "Ctrl+Shift+Space".to_string(),
             wellness_enabled: false,
             wellness_dnd_fullscreen: true,
             auto_check_updates: true,
+            theme: default_theme(),
+            density: default_density(),
         }
     }
 }

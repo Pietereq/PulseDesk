@@ -43,15 +43,16 @@ export const AnalyticsPage: React.FC<Props> = ({
   }, [startDate, endDate, filterCategoryId, filterAppId]);
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Filter Bar */}
-      <div className="glass-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-white">
+    <div className="flex flex-col gap-4">
+      <div className="pd-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
           <Filter className="w-4 h-4" style={{ color: 'var(--c1)' }} />
           <span>Filtruj wzorce i heat-mapę</span>
           {timeOfDay && (
-            <span className="text-xs font-normal text-[#8b95b0] ml-2">
-              (Łącznie w zakresie: <strong className="text-white">{formatDuration(timeOfDay.totalSeconds)}</strong>)
+            <span className="text-xs font-normal text-[var(--text-muted)] ml-2 tabular-nums">
+              (Łącznie:{' '}
+              <strong className="text-[var(--text)]">{formatDuration(timeOfDay.totalSeconds)}</strong>
+              )
             </span>
           )}
         </div>
@@ -64,7 +65,7 @@ export const AnalyticsPage: React.FC<Props> = ({
               setFilterCategoryId(v);
               if (v !== null) setFilterAppId(null);
             }}
-            className="px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none cursor-pointer"
+            className="pd-input px-3 py-1.5 rounded-lg text-xs cursor-pointer"
           >
             <option value="">Wszystkie kategorie</option>
             {categories.map((c) => (
@@ -81,7 +82,7 @@ export const AnalyticsPage: React.FC<Props> = ({
               setFilterAppId(v);
               if (v !== null) setFilterCategoryId(null);
             }}
-            className="px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none cursor-pointer max-w-[220px]"
+            className="pd-input px-3 py-1.5 rounded-lg text-xs cursor-pointer max-w-[220px]"
           >
             <option value="">Wszystkie gry i aplikacje</option>
             {apps.map((a) => (
@@ -97,7 +98,7 @@ export const AnalyticsPage: React.FC<Props> = ({
                 setFilterCategoryId(null);
                 setFilterAppId(null);
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs text-[#cbd5e1] cursor-pointer"
+              className="pd-btn px-2.5 py-1.5 rounded-lg text-xs cursor-pointer"
             >
               Wyczyść
             </button>
@@ -105,10 +106,7 @@ export const AnalyticsPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Time of Day & Weekday Patterns */}
       <TimeOfDayChart data={timeOfDay} />
-
-      {/* GitHub-style Annual Heatmap */}
       <ActivityHeatmap days={heatmap} onSelectDay={onJumpToDay} />
     </div>
   );

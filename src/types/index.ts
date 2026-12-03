@@ -217,7 +217,11 @@ export interface AppSettings {
   wellnessEnabled: boolean;
   wellnessDndFullscreen: boolean;
   autoCheckUpdates: boolean;
+  theme: ThemeId;
+  density: 'comfortable' | 'compact' | string;
 }
+
+export type ThemeId = 'obsidian' | 'oled' | 'graphite' | 'nord' | 'paper' | 'island';
 
 export interface UpdateInfo {
   currentVersion: string;

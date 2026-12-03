@@ -396,6 +396,8 @@ pub fn save_settings(
         },
     );
 
+    let _ = app.emit("settings:updated", settings.clone());
+
     Ok(settings)
 }
 

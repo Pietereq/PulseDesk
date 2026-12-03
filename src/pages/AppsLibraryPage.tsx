@@ -64,19 +64,17 @@ export const AppsLibraryPage: React.FC<Props> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Controls */}
-      <div className="glass-card p-4 flex flex-col gap-3">
+      <div className="pd-card p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Group Tabs */}
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.07]">
+          <div className="flex flex-wrap items-center gap-0.5 p-1 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)]">
             {GROUP_TABS.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setGroup(t.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
                   group === t.id
-                    ? 'accent-pill'
-                    : 'text-[#9aa4bf] hover:text-white hover:bg-white/[0.05] border border-transparent'
+                    ? 'accent-pill font-semibold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] border border-transparent'
                 }`}
               >
                 {t.label}
@@ -86,7 +84,7 @@ export const AppsLibraryPage: React.FC<Props> = ({
 
           <button
             onClick={onRescanGames}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-[#cbd5e1] cursor-pointer"
+            className="pd-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Skanuj gry ({discoveredGamesCount} wykrytych)
@@ -94,16 +92,15 @@ export const AppsLibraryPage: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Source filter chips */}
           <div className="flex flex-wrap items-center gap-1.5">
             {SOURCE_CHIPS.map((s) => (
               <button
                 key={s.id}
                 onClick={() => setSource(s.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer border transition ${
                   source === s.id
-                    ? 'bg-white/[0.12] border-white/25 text-white'
-                    : 'bg-white/[0.03] border-white/[0.06] text-[#8b95b0] hover:text-white'
+                    ? 'bg-[var(--surface-active)] border-[var(--border-strong)] text-[var(--text)] font-semibold'
+                    : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text)]'
                 }`}
               >
                 {s.label}
@@ -112,20 +109,20 @@ export const AppsLibraryPage: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/10">
-              <Search className="w-3.5 h-3.5 text-[#8b95b0]" />
+            <div className="pd-input flex items-center gap-2 px-3 py-1.5 rounded-lg">
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Szukaj gry lub aplikacji..."
-                className="bg-transparent text-xs text-white placeholder-[#64748b] outline-none w-44"
+                className="bg-transparent text-xs text-[var(--text)] placeholder-[var(--text-muted)] outline-none w-44"
               />
             </div>
 
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'range' | 'allTime' | 'sessions')}
-              className="px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white outline-none cursor-pointer"
+              className="pd-input px-3 py-1.5 rounded-lg text-xs cursor-pointer"
             >
               <option value="range">Sortuj: w zakresie</option>
               <option value="allTime">Sortuj: łącznie (All-Time)</option>
@@ -135,9 +132,8 @@ export const AppsLibraryPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* App/Game List */}
       {filtered.length === 0 ? (
-        <div className="glass-card p-12 text-center text-sm text-[#8b95b0]">
+        <div className="pd-card p-12 text-center text-sm text-[var(--text-muted)]">
           Brak pasujących aplikacji lub gier. Uruchom grę lub aplikację, a tracker zapisze ją automatycznie.
         </div>
       ) : (
@@ -147,7 +143,7 @@ export const AppsLibraryPage: React.FC<Props> = ({
             return (
               <div
                 key={app.appId}
-                className="glass-card-hover p-4 flex flex-col justify-between gap-3.5"
+                className="pd-card-hover p-4 flex flex-col justify-between gap-3.5"
               >
                 <div
                   className="flex items-start gap-3 cursor-pointer"
@@ -163,53 +159,51 @@ export const AppsLibraryPage: React.FC<Props> = ({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-[14.5px] font-bold text-white truncate">
+                      <h4 className="text-[14px] font-semibold text-[var(--text)] truncate">
                         {app.displayName}
                       </h4>
                       <span
-                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0"
+                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
                         style={{ background: badge.bg, color: badge.text }}
                       >
                         {badge.label}
                       </span>
                     </div>
-                    <div className="text-[11px] text-[#64748b] font-mono truncate mt-0.5">
+                    <div className="text-[11px] text-[var(--text-muted)] font-mono truncate mt-0.5">
                       {app.exeName}
                     </div>
                   </div>
                 </div>
 
-                {/* Time Stats */}
                 <div
-                  className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/[0.06] cursor-pointer"
+                  className="grid grid-cols-3 gap-2 pt-2.5 border-t border-[var(--border-subtle)] cursor-pointer tabular-nums"
                   onClick={() => onSelectApp(app.appId)}
                 >
                   <div>
-                    <div className="text-[10px] text-[#8b95b0]">W zakresie</div>
-                    <div className="text-[13.5px] font-bold text-white">
+                    <div className="text-[10px] text-[var(--text-muted)]">W zakresie</div>
+                    <div className="text-[13px] font-semibold text-[var(--text)]">
                       {formatDuration(app.rangeSeconds)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[#8b95b0]">Łącznie (All)</div>
-                    <div className="text-[13.5px] font-bold" style={{ color: 'var(--c1)' }}>
+                    <div className="text-[10px] text-[var(--text-muted)]">Łącznie (All)</div>
+                    <div className="text-[13px] font-semibold" style={{ color: 'var(--c1)' }}>
                       {formatDuration(app.allTimeSeconds)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[#8b95b0]">Sesje / Śr.</div>
-                    <div className="text-[12.5px] font-semibold text-[#cbd5e1]">
+                    <div className="text-[10px] text-[var(--text-muted)]">Sesje / Śr.</div>
+                    <div className="text-[12px] font-medium text-[var(--text-secondary)]">
                       {app.sessionCount} • {formatDuration(app.avgSessionSeconds, true)}
                     </div>
                   </div>
                 </div>
 
-                {/* Inline category selector */}
                 <div className="flex items-center justify-between gap-2">
                   <select
                     value={app.categoryId}
                     onChange={(e) => onChangeCategory(app.appId, Number(e.target.value))}
-                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-[11.5px] text-[#cbd5e1] outline-none cursor-pointer"
+                    className="pd-input flex-1 px-2.5 py-1.5 rounded-lg text-[11.5px] cursor-pointer"
                     style={{ borderLeft: `3px solid ${app.categoryColor}` }}
                   >
                     {categories.map((c) => (
@@ -220,7 +214,7 @@ export const AppsLibraryPage: React.FC<Props> = ({
                   </select>
                   <button
                     onClick={() => onSelectApp(app.appId)}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] text-[11.5px] font-semibold text-white cursor-pointer"
+                    className="pd-btn px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer"
                   >
                     Szczegóły
                   </button>

@@ -14,7 +14,7 @@ export const AppAvatar: React.FC<Props> = ({
   name,
   iconFile,
   coverFile,
-  color = '#4C8BF5',
+  color = '#3b82f6',
   size = 'md',
   preferCover = false,
 }) => {
@@ -24,15 +24,15 @@ export const AppAvatar: React.FC<Props> = ({
 
   const dims =
     size === 'sm'
-      ? 'w-7 h-7 rounded-lg text-xs'
+      ? 'w-7 h-7 rounded-md text-[11px]'
       : size === 'lg'
-        ? 'w-12 h-12 rounded-xl text-base'
-        : 'w-9 h-9 rounded-xl text-sm';
+        ? 'w-11 h-11 rounded-lg text-sm'
+        : 'w-9 h-9 rounded-lg text-xs';
 
   if (src) {
     return (
       <div
-        className={`${dims} overflow-hidden shrink-0 border border-white/10 bg-white/5 flex items-center justify-center`}
+        className={`${dims} overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-subtle)] flex items-center justify-center`}
       >
         <img
           src={src}
@@ -52,10 +52,11 @@ export const AppAvatar: React.FC<Props> = ({
 
   return (
     <div
-      className={`${dims} shrink-0 flex items-center justify-center font-bold border border-white/15`}
+      className={`${dims} shrink-0 flex items-center justify-center font-semibold border`}
       style={{
-        background: `linear-gradient(135deg, ${color}40, ${color}18)`,
-        color: '#eef2ff',
+        background: `color-mix(in srgb, ${color} 18%, var(--surface))`,
+        borderColor: `color-mix(in srgb, ${color} 38%, var(--border))`,
+        color: 'var(--text)',
       }}
     >
       {initials || '?'}

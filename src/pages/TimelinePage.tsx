@@ -40,16 +40,20 @@ export const TimelinePage: React.FC<Props> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="glass-card p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="pd-card p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-white capitalize">{formatDateFull(date)}</h2>
-          <p className="text-xs text-[#8b95b0]">Przegląd wszystkich sesji godzina po godzinie</p>
+          <h2 className="text-[15px] font-semibold text-[var(--text)] capitalize">
+            {formatDateFull(date)}
+          </h2>
+          <p className="text-xs text-[var(--text-muted)]">
+            Przegląd wszystkich sesji godzina po godzinie
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             onClick={() => onChangeDate(addDaysIso(date, -1))}
-            className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 cursor-pointer"
+            className="pd-btn p-2 rounded-lg cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -59,13 +63,13 @@ export const TimelinePage: React.FC<Props> = ({
             value={date}
             max={today}
             onChange={(e) => e.target.value && onChangeDate(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs text-white font-semibold outline-none cursor-pointer"
+            className="pd-input px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums cursor-pointer"
           />
 
           <button
             onClick={() => date < today && onChangeDate(addDaysIso(date, 1))}
             disabled={date >= today}
-            className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 disabled:opacity-40 cursor-pointer"
+            className="pd-btn p-2 rounded-lg disabled:opacity-40 cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -73,7 +77,7 @@ export const TimelinePage: React.FC<Props> = ({
           {date !== today && (
             <button
               onClick={() => onChangeDate(today)}
-              className="px-3 py-1.5 rounded-xl accent-pill text-xs font-semibold cursor-pointer"
+              className="px-3 py-1.5 rounded-lg accent-pill text-xs font-semibold cursor-pointer"
             >
               Dzisiaj
             </button>

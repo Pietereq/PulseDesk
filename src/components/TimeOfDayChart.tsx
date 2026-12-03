@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Moon, Sparkles, Sun, Sunrise, Sunset } from 'lucide-react';
+import { Clock, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
 import type { TimeOfDayAnalytics } from '../types';
 import { formatDuration } from '../lib/format';
 
@@ -28,7 +28,7 @@ const PERIOD_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
 export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
   if (!data) {
     return (
-      <div className="glass-card p-6 text-center text-[#8b95b0] text-sm">
+      <div className="pd-card p-6 text-center text-[var(--text-muted)] text-sm">
         Ładowanie analizy pór dnia...
       </div>
     );
@@ -45,25 +45,33 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
     minutes: Math.round(w.totalSeconds / 60),
   }));
 
+  const tooltipStyle: React.CSSProperties = {
+    background: 'var(--tooltip-bg)',
+    border: '1px solid var(--tooltip-border)',
+    borderRadius: 10,
+    fontSize: 12,
+    color: 'var(--text)',
+    boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
+  };
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Insights strip */}
-      <div className="glass-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl accent-pill flex items-center justify-center">
-            <Sparkles className="w-4 h-4" />
+      <div className="pd-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg accent-pill flex items-center justify-center">
+            <Clock className="w-4 h-4" style={{ color: 'var(--c1)' }} />
           </div>
           <div>
-            <div className="text-[13px] font-bold text-white">Rytm i pory dnia</div>
-            <div className="text-[12px] text-[#8b95b0]">
+            <div className="text-[13px] font-semibold text-[var(--text)]">Rytm i pory dnia</div>
+            <div className="text-[12px] text-[var(--text-muted)] tabular-nums">
               {data.totalSeconds > 0 ? (
                 <>
                   Szczyt aktywności:{' '}
-                  <span className="text-white font-semibold">
+                  <span className="text-[var(--text)] font-semibold">
                     {data.peakHour !== null ? `${String(data.peakHour).padStart(2, '0')}:00` : '—'}
                   </span>
                   {' • '}Najrzadziej:{' '}
-                  <span className="text-white font-semibold">
+                  <span className="text-[var(--text)] font-semibold">
                     {data.quietestHour !== null
                       ? `${String(data.quietestHour).padStart(2, '0')}:00`
                       : '—'}
@@ -71,7 +79,9 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
                   {data.mostActiveWeekday && (
                     <>
                       {' • '}Najaktywniejszy dzień:{' '}
-                      <span className="text-white font-semibold">{data.mostActiveWeekday}</span>
+                      <span className="text-[var(--text)] font-semibold">
+                        {data.mostActiveWeekday}
+                      </span>
                     </>
                   )}
                 </>
@@ -88,23 +98,27 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
         {data.periods.map((p) => {
           const Icon = PERIOD_ICONS[p.key] ?? Sun;
           return (
-            <div key={p.key} className="glass-card p-4 flex flex-col gap-2">
+            <div key={p.key} className="pd-card p-4 flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-[#c8d1e8] flex items-center gap-1.5">
-                  <Icon className="w-3.5 h-3.5 text-[#8b95b0]" />
+                <span className="text-[12px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <Icon className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                   {p.label}
                 </span>
-                <span className="text-[11px] text-[#64748b]">{p.rangeLabel}</span>
+                <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                  {p.rangeLabel}
+                </span>
               </div>
-              <div className="flex items-baseline justify-between">
-                <span className="text-[18px] font-bold text-white">{formatDuration(p.seconds)}</span>
+              <div className="flex items-baseline justify-between tabular-nums">
+                <span className="text-[18px] font-bold text-[var(--text)]">
+                  {formatDuration(p.seconds)}
+                </span>
                 <span className="text-[12px] font-semibold" style={{ color: 'var(--c1)' }}>
                   {p.percentage.toFixed(0)}%
                 </span>
               </div>
-              <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+              <div className="h-1.5 w-full rounded-full bg-[var(--bar-track)] overflow-hidden">
                 <div
-                  className="h-full rounded-full accent-bg transition-all duration-500"
+                  className="h-full rounded-full accent-bg transition-all duration-300"
                   style={{ width: `${Math.min(100, p.percentage)}%` }}
                 />
               </div>
@@ -115,43 +129,42 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
 
       {/* Hourly + Weekday Charts */}
       <div className={`grid gap-4 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-3'}`}>
-        <div className={`glass-card p-5 ${compact ? '' : 'lg:col-span-2'}`}>
+        <div className={`pd-card p-5 ${compact ? '' : 'lg:col-span-2'}`}>
           <div className="mb-3">
-            <h4 className="text-[14px] font-bold text-white">Aktywność według godziny doby (00:00–23:00)</h4>
-            <p className="text-[11.5px] text-[#8b95b0]">
+            <h4 className="text-[14px] font-semibold text-[var(--text)]">
+              Aktywność według godziny doby (00:00–23:00)
+            </h4>
+            <p className="text-[11.5px] text-[var(--text-muted)]">
               Łączny czas w minutach przypadający na każdą godzinę doby
             </p>
           </div>
           <div className="h-[220px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={hourlyData} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fill: '#8b95b0', fontSize: 10 }}
+                  tick={{ fill: 'var(--text-muted)', fontSize: 10 }}
                   interval={2}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fill: '#8b95b0', fontSize: 10 }}
+                  tick={{ fill: 'var(--text-muted)', fontSize: 10 }}
                   axisLine={false}
                   tickLine={false}
                   unit="m"
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(255,255,255,0.05)' }}
-                  contentStyle={{
-                    background: 'rgba(15, 20, 32, 0.96)',
-                    border: '1px solid rgba(255,255,255,0.18)',
-                    borderRadius: 12,
-                    fontSize: 12,
-                    color: '#eef2ff',
-                    boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
-                  }}
-                  labelStyle={{ color: '#9aa4bf', fontWeight: 600, marginBottom: 4 }}
-                  itemStyle={{ color: '#eef2ff', fontWeight: 600 }}
-                  formatter={(_val: unknown, _name: unknown, props: { payload?: { totalSeconds: number; avgSecondsPerDay: number } }) => {
+                  cursor={{ fill: 'var(--surface-hover)' }}
+                  contentStyle={tooltipStyle}
+                  labelStyle={{ color: 'var(--text-muted)', fontWeight: 600, marginBottom: 4 }}
+                  itemStyle={{ color: 'var(--text)', fontWeight: 600 }}
+                  formatter={(
+                    _val: unknown,
+                    _name: unknown,
+                    props: { payload?: { totalSeconds: number; avgSecondsPerDay: number } }
+                  ) => {
                     const p = props.payload;
                     if (!p) return ['', ''];
                     return [
@@ -160,12 +173,12 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
                     ];
                   }}
                 />
-                <Bar dataKey="minutes" radius={[5, 5, 0, 0]}>
+                <Bar dataKey="minutes" radius={[4, 4, 0, 0]}>
                   {hourlyData.map((entry) => (
                     <Cell
                       key={entry.hour}
-                      fill={entry.hour === data.peakHour ? 'var(--c1)' : 'color-mix(in srgb, var(--c1) 58%, var(--c2) 42%)'}
-                      fillOpacity={entry.hour === data.peakHour ? 1 : 0.72}
+                      fill="var(--c1)"
+                      fillOpacity={entry.hour === data.peakHour ? 1 : 0.58}
                     />
                   ))}
                 </Bar>
@@ -175,45 +188,41 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
         </div>
 
         {!compact && (
-          <div className="glass-card p-5">
+          <div className="pd-card p-5">
             <div className="mb-3">
-              <h4 className="text-[14px] font-bold text-white">Dni tygodnia</h4>
-              <p className="text-[11.5px] text-[#8b95b0]">Kiedy korzystasz z komputera najczęściej</p>
+              <h4 className="text-[14px] font-semibold text-[var(--text)]">Dni tygodnia</h4>
+              <p className="text-[11.5px] text-[var(--text-muted)]">
+                Kiedy korzystasz z komputera najczęściej
+              </p>
             </div>
             <div className="h-[220px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={weekdayData} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
                   <XAxis
                     dataKey="label"
-                    tick={{ fill: '#8b95b0', fontSize: 11 }}
+                    tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fill: '#8b95b0', fontSize: 10 }}
+                    tick={{ fill: 'var(--text-muted)', fontSize: 10 }}
                     axisLine={false}
                     tickLine={false}
                     unit="m"
                   />
                   <Tooltip
-                    cursor={{ fill: 'rgba(255,255,255,0.05)' }}
-                    contentStyle={{
-                      background: 'rgba(15, 20, 32, 0.96)',
-                      border: '1px solid rgba(255,255,255,0.18)',
-                      borderRadius: 12,
-                      fontSize: 12,
-                      color: '#eef2ff',
-                      boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
-                    }}
-                    labelStyle={{ color: '#9aa4bf', fontWeight: 600, marginBottom: 4 }}
-                    itemStyle={{ color: '#eef2ff', fontWeight: 600 }}
-                    formatter={(_val: unknown, _name: unknown, props: { payload?: { totalSeconds: number } }) => [
-                      formatDuration(props.payload?.totalSeconds ?? 0),
-                      'Łącznie',
-                    ]}
+                    cursor={{ fill: 'var(--surface-hover)' }}
+                    contentStyle={tooltipStyle}
+                    labelStyle={{ color: 'var(--text-muted)', fontWeight: 600, marginBottom: 4 }}
+                    itemStyle={{ color: 'var(--text)', fontWeight: 600 }}
+                    formatter={(
+                      _val: unknown,
+                      _name: unknown,
+                      props: { payload?: { totalSeconds: number } }
+                    ) => [formatDuration(props.payload?.totalSeconds ?? 0), 'Łącznie']}
                   />
-                  <Bar dataKey="minutes" fill="var(--c2)" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="minutes" fill="var(--c1)" fillOpacity={0.82} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

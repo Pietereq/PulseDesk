@@ -115,7 +115,7 @@ fn start_windhawk_watcher(app: AppHandle, state: Arc<AppState>) {
                     );
                 }
 
-                std::thread::sleep(Duration::from_millis(650));
+                std::thread::sleep(Duration::from_millis(300));
             }
         })
         .expect("Failed to spawn windhawk watcher");

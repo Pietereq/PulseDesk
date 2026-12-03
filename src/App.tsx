@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api } from './lib/api';
 import { addDaysIso, todayIso } from './lib/format';
+import { THEMES, applyThemeAttributes } from './lib/themes';
 import type {
   AccentThemeEvent,
   AppSettings,
@@ -11,6 +12,7 @@ import type {
   KanbanColumn,
   LiveStatus,
   NavTab,
+  ThemeId,
   UpdateInfo,
   UpdateProgress,
 } from './types';
@@ -84,6 +86,7 @@ export const App: React.FC = () => {
       setSettings(st);
       setLiveStatus(live);
       setDiscoveredGames(gcnt);
+      applyThemeAttributes(st.theme, st.density);
       applyAccentVars(live.accentC1, live.accentC2);
     } catch (e) {
       console.error(e);
@@ -99,7 +102,6 @@ export const App: React.FC = () => {
     loadAnalytics();
   }, [loadAnalytics]);
 
-  // Periodic background refresh of stats while dashboard is open (every 15s)
   useEffect(() => {
     const id = setInterval(() => {
       loadAnalytics();
@@ -107,7 +109,6 @@ export const App: React.FC = () => {
     return () => clearInterval(id);
   }, [loadAnalytics]);
 
-  // Listen to Tauri real-time events (live status, Windhawk accent sync, settings from tray)
   useEffect(() => {
     const unsubs: (() => void)[] = [];
 
@@ -133,6 +134,7 @@ export const App: React.FC = () => {
 
     listen<AppSettings>('settings:updated', (ev) => {
       setSettings(ev.payload);
+      applyThemeAttributes(ev.payload.theme, ev.payload.density);
     }).then((u) => unsubs.push(u));
 
     listen<UpdateInfo>('updater:available', (ev) => {
@@ -164,7 +166,12 @@ export const App: React.FC = () => {
     }
     setInstallingUpdate(true);
     setUpdateError(null);
-    setUpdateProgress({ downloadedBytes: 0, totalBytes: info.installerSize ?? 0, percent: 0, stage: 'downloading' });
+    setUpdateProgress({
+      downloadedBytes: 0,
+      totalBytes: info.installerSize ?? 0,
+      percent: 0,
+      stage: 'downloading',
+    });
     try {
       await api.downloadAndInstallUpdate({
         installerUrl: info.installerUrl,
@@ -194,8 +201,34 @@ export const App: React.FC = () => {
   };
 
   const handleSaveSettings = async (next: AppSettings) => {
+    applyThemeAttributes(next.theme, next.density);
     const saved = await api.saveSettings(next);
     setSettings(saved);
+    const live = await api.getLiveStatus();
+    setLiveStatus(live);
+    applyAccentVars(live.accentC1, live.accentC2);
+  };
+
+  const handleQuickApplyTheme = async (theme: ThemeId, density?: string) => {
+    if (!settings) return;
+    const meta = THEMES.find((t) => t.id === theme);
+    const nextDensity = density ?? settings.density;
+    const next: AppSettings = {
+      ...settings,
+      theme,
+      density: nextDensity,
+      // When switching themes without Windhawk live sync, adopt the theme's curated default accent
+      manualAccentC1:
+        !settings.syncWindhawkColor && meta ? meta.defaultAccentC1 : settings.manualAccentC1,
+      manualAccentC2:
+        !settings.syncWindhawkColor && meta ? meta.defaultAccentC2 : settings.manualAccentC2,
+    };
+    applyThemeAttributes(next.theme, next.density);
+    if (!next.syncWindhawkColor) {
+      applyAccentVars(next.manualAccentC1, next.manualAccentC2);
+    }
+    setSettings(next);
+    await api.saveSettings(next);
   };
 
   const showDateRangeBar =
@@ -207,28 +240,27 @@ export const App: React.FC = () => {
     analytics: 'Statystyki, Heat-mapa i Pory Dnia',
     apps: 'Biblioteka Gier i Aplikacji',
     kanban: 'Tablica Zadań',
-    settings: 'Przypomnienia, Reguły i Ustawienia',
+    settings: 'Wygląd, Przypomnienia i Ustawienia',
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#090b10] text-[#eef2ff] relative">
+    <div className="h-screen w-screen overflow-hidden flex bg-[var(--bg)] text-[var(--text)] relative">
       <div className="ambient-aura" />
 
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         liveStatus={liveStatus}
+        currentTheme={(settings?.theme as ThemeId) ?? 'obsidian'}
+        onSelectTheme={(t) => handleQuickApplyTheme(t)}
         onTogglePause={handleTogglePause}
       />
 
-      <main className="flex-1 h-full overflow-y-auto relative z-10 p-6 flex flex-col gap-5">
-        {/* Top Bar */}
+      <main className="pd-main flex-1 h-full overflow-y-auto relative z-10 p-6 flex flex-col gap-5">
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-white">
-              {pageTitle[activeTab]}
-            </h1>
-          </div>
+          <h1 className="text-[19px] font-bold tracking-tight text-[var(--text)]">
+            {pageTitle[activeTab]}
+          </h1>
 
           {showDateRangeBar && (
             <DateRangePicker
@@ -242,7 +274,6 @@ export const App: React.FC = () => {
           )}
         </header>
 
-        {/* Update Banner when newer GitHub Release exists */}
         {updateInfo?.updateAvailable && !updateDismissed && (
           <UpdateBanner
             updateInfo={updateInfo}
@@ -255,7 +286,6 @@ export const App: React.FC = () => {
           />
         )}
 
-        {/* Active View */}
         <div className="flex-1">
           {activeTab === 'overview' && (
             <OverviewPage
@@ -320,6 +350,7 @@ export const App: React.FC = () => {
                 setUpdateDismissed(false);
               }}
               onInstallUpdate={handleInstallUpdate}
+              onQuickApplyTheme={handleQuickApplyTheme}
               onSaveSettings={handleSaveSettings}
               onCategoriesChanged={async () => {
                 const cats = await api.listCategories();

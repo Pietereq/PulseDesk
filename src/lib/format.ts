@@ -66,14 +66,14 @@ export function formatDateFull(iso: string): string {
 export function sourceBadgeMeta(source: string): { label: string; bg: string; text: string } {
   switch (source) {
     case 'steam':
-      return { label: 'Steam', bg: 'rgba(59,130,246,0.18)', text: '#93c5fd' };
+      return { label: 'Steam', bg: 'rgba(59,130,246,0.16)', text: '#3b82f6' };
     case 'epic':
-      return { label: 'Epic', bg: 'rgba(168,85,247,0.18)', text: '#d8b4fe' };
+      return { label: 'Epic', bg: 'rgba(168,85,247,0.16)', text: '#a855f7' };
     case 'riot':
-      return { label: 'Riot', bg: 'rgba(239,68,68,0.18)', text: '#fca5a5' };
+      return { label: 'Riot', bg: 'rgba(239,68,68,0.16)', text: '#ef4444' };
     case 'web':
-      return { label: 'Web', bg: 'rgba(245,158,11,0.18)', text: '#fcd34d' };
+      return { label: 'Web', bg: 'rgba(245,158,11,0.16)', text: '#d97706' };
     default:
-      return { label: 'App', bg: 'rgba(148,163,184,0.16)', text: '#cbd5e1' };
+      return { label: 'App', bg: 'var(--surface-hover)', text: 'var(--text-secondary)' };
   }
 }

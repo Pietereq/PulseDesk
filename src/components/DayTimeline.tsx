@@ -36,12 +36,13 @@ export const DayTimeline: React.FC<Props> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Visual 24-hour Bar */}
-      <div className="glass-card p-5 flex flex-col gap-3">
+      <div className="pd-card p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div>
-            <h3 className="text-[15px] font-bold text-white">Oś czasu dnia (00:00 – 24:00)</h3>
-            <p className="text-[12px] text-[#8b95b0]">
+            <h3 className="text-[14.5px] font-semibold text-[var(--text)]">
+              Oś czasu dnia (00:00 – 24:00)
+            </h3>
+            <p className="text-[12px] text-[var(--text-muted)] tabular-nums">
               {hovered
                 ? `${hovered.displayName} • ${formatTimeClock(hovered.startTs)}–${formatTimeClock(hovered.endTs)} (${formatDuration(hovered.durationSec)})${hovered.windowTitle ? ` — ${hovered.windowTitle}` : ''}`
                 : `Łącznie w widoku: ${formatDuration(totalSec)} (${filtered.length} sesji)`}
@@ -51,7 +52,7 @@ export const DayTimeline: React.FC<Props> = ({
           <select
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-            className="px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/10 text-[12px] text-white outline-none cursor-pointer"
+            className="pd-input px-3 py-1.5 rounded-lg text-[12px] cursor-pointer"
           >
             <option value="all">Wszystkie kategorie</option>
             {categories.map((c) => (
@@ -62,18 +63,15 @@ export const DayTimeline: React.FC<Props> = ({
           </select>
         </div>
 
-        {/* 24h ribbon */}
-        <div className="relative h-12 rounded-xl bg-white/[0.04] border border-white/[0.08] overflow-hidden">
-          {/* Hour grid lines */}
+        <div className="relative h-11 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] overflow-hidden">
           {Array.from({ length: 24 }, (_, h) => (
             <div
               key={h}
-              className="absolute top-0 bottom-0 border-l border-white/[0.05] pointer-events-none"
+              className="absolute top-0 bottom-0 border-l border-[var(--border-subtle)] pointer-events-none"
               style={{ left: `${(h / 24) * 100}%` }}
             />
           ))}
 
-          {/* Session blocks */}
           {filtered.map((s) => {
             const leftPct = Math.max(0, Math.min(100, ((s.startTs - dayStartSec) / 86400) * 100));
             const widthPct = Math.max(0.25, Math.min(100 - leftPct, (s.durationSec / 86400) * 100));
@@ -83,41 +81,41 @@ export const DayTimeline: React.FC<Props> = ({
                 onMouseEnter={() => setHovered(s)}
                 onMouseLeave={() => setHovered(null)}
                 onClick={() => onSelectApp?.(s.appId)}
-                className="absolute top-1.5 bottom-1.5 rounded-md cursor-pointer transition-opacity hover:brightness-125"
+                className="absolute top-1.5 bottom-1.5 rounded-[4px] cursor-pointer transition-opacity hover:brightness-110"
                 style={{
                   left: `${leftPct}%`,
                   width: `${widthPct}%`,
                   background: s.categoryColor,
-                  opacity: hovered && hovered.id !== s.id ? 0.55 : 0.92,
+                  opacity: hovered && hovered.id !== s.id ? 0.5 : 0.92,
                 }}
               />
             );
           })}
         </div>
 
-        {/* Hour labels */}
-        <div className="flex justify-between text-[10px] text-[#64748b] px-0.5 select-none">
+        <div className="flex justify-between text-[10px] text-[var(--text-muted)] px-0.5 select-none tabular-nums">
           {[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => (
             <span key={h}>{String(h).padStart(2, '0')}:00</span>
           ))}
         </div>
       </div>
 
-      {/* Chronological Session Log */}
-      <div className="glass-card p-5">
-        <h4 className="text-[14px] font-bold text-white mb-3">Szczegółowa historia sesji</h4>
+      <div className="pd-card p-5">
+        <h4 className="text-[14px] font-semibold text-[var(--text)] mb-3">
+          Szczegółowa historia sesji
+        </h4>
         {filtered.length === 0 ? (
-          <div className="py-10 text-center text-[#8b95b0] text-sm">
+          <div className="py-10 text-center text-[var(--text-muted)] text-sm">
             Brak zarejestrowanych sesji tego dnia.
           </div>
         ) : (
-          <div className="flex flex-col divide-y divide-white/[0.06] max-h-[460px] overflow-y-auto pr-1">
+          <div className="flex flex-col divide-y divide-[var(--border-subtle)] max-h-[460px] overflow-y-auto pr-1">
             {[...filtered].reverse().map((s) => {
               const badge = sourceBadgeMeta(s.source);
               return (
                 <div
                   key={s.id}
-                  className="py-3 flex items-center justify-between gap-3 hover:bg-white/[0.02] px-2 rounded-xl transition"
+                  className="py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--surface-hover)] px-2 rounded-lg transition"
                 >
                   <div
                     className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
@@ -132,25 +130,22 @@ export const DayTimeline: React.FC<Props> = ({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[13.5px] font-semibold text-white truncate">
+                        <span className="text-[13px] font-semibold text-[var(--text)] truncate">
                           {s.displayName}
                         </span>
                         <span
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md shrink-0"
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
                           style={{ background: badge.bg, color: badge.text }}
                         >
                           {badge.label}
                         </span>
                         {s.isFullscreen && (
-                          <span
-                            title="Pełny ekran"
-                            className="text-[#8b95b0] inline-flex items-center"
-                          >
+                          <span title="Pełny ekran" className="text-[var(--text-muted)] inline-flex">
                             <Maximize2 className="w-3 h-3" />
                           </span>
                         )}
                       </div>
-                      <div className="text-[11.5px] text-[#8b95b0] truncate mt-0.5">
+                      <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
                         {s.windowTitle || s.exeName}
                       </div>
                     </div>
@@ -160,7 +155,7 @@ export const DayTimeline: React.FC<Props> = ({
                     <select
                       value={s.categoryId}
                       onChange={(e) => onChangeAppCategory(s.appId, Number(e.target.value))}
-                      className="px-2 py-1 rounded-lg bg-white/[0.05] border border-white/10 text-[11px] text-[#cbd5e1] outline-none cursor-pointer"
+                      className="pd-input px-2 py-1 rounded-md text-[11px] cursor-pointer"
                       style={{ borderLeft: `3px solid ${s.categoryColor}` }}
                     >
                       {categories.map((c) => (
@@ -170,11 +165,11 @@ export const DayTimeline: React.FC<Props> = ({
                       ))}
                     </select>
 
-                    <div className="text-right min-w-[96px]">
-                      <div className="text-[13px] font-bold text-white">
+                    <div className="text-right min-w-[96px] tabular-nums">
+                      <div className="text-[13px] font-semibold text-[var(--text)]">
                         {formatDuration(s.durationSec)}
                       </div>
-                      <div className="text-[11px] text-[#64748b] font-mono">
+                      <div className="text-[11px] text-[var(--text-muted)] font-mono">
                         {formatTimeClock(s.startTs)}–{formatTimeClock(s.endTs)}
                       </div>
                     </div>

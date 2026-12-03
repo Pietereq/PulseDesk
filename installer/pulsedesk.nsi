@@ -52,6 +52,7 @@ Section "PulseDesk (Wymagane)" SecCore
 
   SetOutPath "$INSTDIR"
   File "..\src-tauri\target\release\${APP_EXE}"
+  File /nonfatal "..\src-tauri\target\release\WebView2Loader.dll"
   File "..\src-tauri\icons\icon.ico"
 
   ; Start Menu shortcut
@@ -86,6 +87,7 @@ Section "Uninstall"
   Sleep 400
 
   Delete "$INSTDIR\${APP_EXE}"
+  Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\icon.ico"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

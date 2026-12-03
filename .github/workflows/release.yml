@@ -50,8 +50,17 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
           $ver = "${{ steps.meta.outputs.version }}"
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
+          if (-not $makensis) {
+            choco install nsis -y --no-progress
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
           Push-Location installer
-          makensis "/DAPP_VERSION=$ver" "pulsedesk.nsi"
+          & $makensis "/DAPP_VERSION=$ver" "pulsedesk.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS failed ($LASTEXITCODE)" }
           Pop-Location
 
       - name: Publish GitHub Release

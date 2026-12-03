@@ -73,6 +73,12 @@ fn is_system_noise_exe(exe_lower: &str) -> bool {
             | "msiafterburner.exe"
             | "windhawk.exe"
             | "island-rgb-sync.exe"
+            | "rainmeter.exe"
+            | "wallpaper32.exe"
+            | "wallpaper64.exe"
+            | "ui32.exe"
+            | "lively.exe"
+            | "translucenttb.exe"
             | "svchost.exe"
             | "dwm.exe"
             | "conhost.exe"
@@ -174,6 +180,13 @@ fn collect_visible_window_pids() -> Vec<(u32, String)> {
         );
     }
     collector.windows
+}
+
+pub fn collect_running_exe_names() -> std::collections::HashSet<String> {
+    collect_all_process_pids()
+        .into_iter()
+        .map(|(_, name)| name.to_lowercase())
+        .collect()
 }
 
 fn collect_all_process_pids() -> Vec<(u32, String)> {
@@ -326,6 +339,9 @@ pub fn scan_and_record_preexisting(state: &AppState) -> PreexistingScanResult {
     let mut app_names = Vec::new();
 
     for (app_key, cand) in candidates {
+        if state.db.is_app_key_ignored(&app_key, &cand.exe_name) {
+            continue;
+        }
         let icon_file = icons::extract_exe_icon(
             &cand.exe_path,
             &cand.exe_name.to_lowercase(),

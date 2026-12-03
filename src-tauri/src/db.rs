@@ -438,6 +438,7 @@ impl Database {
                     override_display_name: r.get(4)?,
                     priority: r.get(5)?,
                     enabled: r.get::<_, i64>(6)? != 0,
+                    present_on_pc: false,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -633,6 +634,261 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn is_app_key_ignored(&self, app_key: &str, exe_name: &str) -> bool {
+        let exe_lo = exe_name.to_lowercase();
+        let exe_key = format!("exe:{exe_lo}");
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM apps
+                WHERE is_ignored = 1 AND (app_key = ?1 OR app_key = ?2 OR LOWER(exe_name) = ?3)
+            )",
+            params![app_key, exe_key, exe_lo],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap_or(0)
+            != 0
+    }
+
+    pub fn set_app_ignored(&self, app_id: i64, ignored: bool) -> Result<(), String> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "UPDATE apps SET is_ignored = ?1 WHERE id = ?2",
+            params![ignored as i64, app_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn ignore_exe_by_name(&self, raw_exe: &str) -> Result<IgnoredAppItem, String> {
+        let trimmed = raw_exe.trim();
+        if trimmed.is_empty() {
+            return Err("Podaj nazwę procesu (np. rainmeter.exe)".into());
+        }
+        let exe_name = if trimmed.to_lowercase().ends_with(".exe") {
+            trimmed.to_string()
+        } else {
+            format!("{trimmed}.exe")
+        };
+        let exe_lo = exe_name.to_lowercase();
+        let app_key = format!("exe:{exe_lo}");
+        let now_ts = chrono::Utc::now().timestamp();
+        let other_cat = self.get_category_id_by_slug("other");
+
+        let conn = self.conn.lock();
+        let existing: Option<(i64, String, String, String, Option<String>)> = conn
+            .query_row(
+                "SELECT id, app_key, display_name, source, icon_file FROM apps WHERE app_key = ?1 OR LOWER(exe_name) = ?2 LIMIT 1",
+                params![app_key, exe_lo],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        if let Some((id, key, name, src, icon)) = existing {
+            conn.execute("UPDATE apps SET is_ignored = 1 WHERE id = ?1", params![id])
+                .map_err(|e| e.to_string())?;
+            return Ok(IgnoredAppItem {
+                app_id: id,
+                app_key: key,
+                display_name: name,
+                exe_name,
+                source: src,
+                icon_file: icon,
+            });
+        }
+
+        let display = crate::classifier::prettify_exe_name(&exe_name);
+        conn.execute(
+            "INSERT INTO apps (app_key, display_name, exe_name, exe_path, source, external_id, icon_file, cover_file, category_id, is_ignored, first_seen_ts, last_seen_ts)
+             VALUES (?1, ?2, ?3, NULL, 'desktop', NULL, NULL, NULL, ?4, 1, ?5, ?5)",
+            params![app_key, display, exe_name, other_cat, now_ts],
+        )
+        .map_err(|e| e.to_string())?;
+        let id = conn.last_insert_rowid();
+        Ok(IgnoredAppItem {
+            app_id: id,
+            app_key,
+            display_name: display,
+            exe_name,
+            source: "desktop".to_string(),
+            icon_file: None,
+        })
+    }
+
+    pub fn list_ignored_apps(&self) -> Result<Vec<IgnoredAppItem>, String> {
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, app_key, display_name, exe_name, source, icon_file
+                 FROM apps WHERE is_ignored = 1 ORDER BY display_name ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(IgnoredAppItem {
+                    app_id: r.get(0)?,
+                    app_key: r.get(1)?,
+                    display_name: r.get(2)?,
+                    exe_name: r.get(3)?,
+                    source: r.get(4)?,
+                    icon_file: r.get(5)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn sync_discovered_games(&self, games: &[crate::games::DiscoveredGame]) -> Result<usize, String> {
+        let now_ts = chrono::Utc::now().timestamp();
+        let mut newly_added = 0usize;
+        for g in games {
+            let slug = match g.source.as_str() {
+                "steam" => "games-steam",
+                "epic" => "games-epic",
+                "riot" => "games-riot",
+                _ => "games-other",
+            };
+            let cat_id = self.get_category_id_by_slug(slug);
+            let exe_name = g
+                .exe_names_lower
+                .first()
+                .cloned()
+                .unwrap_or_else(|| format!("{}.exe", g.display_name.to_lowercase().replace(' ', "_")));
+            let conn = self.conn.lock();
+            let exists: Option<i64> = conn
+                .query_row(
+                    "SELECT id FROM apps WHERE app_key = ?1",
+                    params![g.app_key],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(id) = exists {
+                if g.cover_file.is_some() {
+                    conn.execute(
+                        "UPDATE apps SET cover_file = COALESCE(cover_file, ?1) WHERE id = ?2",
+                        params![g.cover_file, id],
+                    )
+                    .ok();
+                }
+            } else {
+                conn.execute(
+                    "INSERT INTO apps (app_key, display_name, exe_name, exe_path, source, external_id, icon_file, cover_file, category_id, is_ignored, first_seen_ts, last_seen_ts)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, 0, ?9, 0)",
+                    params![
+                        g.app_key,
+                        g.display_name,
+                        exe_name,
+                        if g.install_dir_lower.is_empty() { None } else { Some(&g.install_dir_lower) },
+                        g.source,
+                        g.external_id,
+                        g.cover_file,
+                        cat_id,
+                        now_ts
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                newly_added += 1;
+            }
+        }
+        Ok(newly_added)
+    }
+
+    pub fn list_known_app_fingerprints(
+        &self,
+    ) -> (std::collections::HashSet<String>, Vec<String>, Vec<String>) {
+        let conn = self.conn.lock();
+        let mut exes = std::collections::HashSet::new();
+        let mut names = Vec::new();
+        let mut paths = Vec::new();
+        if let Ok(mut stmt) =
+            conn.prepare("SELECT LOWER(exe_name), LOWER(display_name), LOWER(COALESCE(exe_path, '')) FROM apps")
+        {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            }) {
+                for (e, n, p) in rows.flatten() {
+                    if !e.is_empty() {
+                        exes.insert(e);
+                    }
+                    if !n.is_empty() {
+                        names.push(n);
+                    }
+                    if !p.is_empty() {
+                        paths.push(p);
+                    }
+                }
+            }
+        }
+        (exes, names, paths)
+    }
+
+    pub fn apply_rule_retroactively(
+        &self,
+        match_type: &str,
+        pattern: &str,
+        category_id: i64,
+        override_display_name: Option<&str>,
+    ) -> usize {
+        let pat_lo = pattern.trim().to_lowercase();
+        if pat_lo.is_empty() {
+            return 0;
+        }
+        let conn = self.conn.lock();
+        let mut matched_ids = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT id, LOWER(exe_name), LOWER(COALESCE(exe_path, '')), LOWER(display_name), LOWER(source) FROM apps",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            }) {
+                for (id, exe, path, name, src) in rows.flatten() {
+                    let hit = match match_type {
+                        "exe" => exe == pat_lo,
+                        "path" => path.contains(&pat_lo),
+                        "title_contains" => name.contains(&pat_lo) || exe.contains(&pat_lo),
+                        "title_regex" => regex::Regex::new(pattern)
+                            .map(|re| re.is_match(&name))
+                            .unwrap_or(false),
+                        "source" => src == pat_lo,
+                        _ => false,
+                    };
+                    if hit {
+                        matched_ids.push(id);
+                    }
+                }
+            }
+        }
+        for id in &matched_ids {
+            conn.execute(
+                "UPDATE apps SET category_id = ?1 WHERE id = ?2",
+                params![category_id, id],
+            )
+            .ok();
+            if let Some(ov) = override_display_name {
+                if !ov.trim().is_empty() {
+                    conn.execute(
+                        "UPDATE apps SET display_name = ?1 WHERE id = ?2",
+                        params![ov.trim(), id],
+                    )
+                    .ok();
+                }
+            }
+        }
+        matched_ids.len()
     }
 
     pub fn get_last_session_end_for_app(&self, app_id: i64) -> Option<i64> {
@@ -900,7 +1156,12 @@ impl Database {
         drop(stmt);
         drop(conn);
 
-        let top_apps = self.get_apps_ranking(start_date_str, end_date_str, None, None, Some(10))?;
+        let top_apps: Vec<AppStatsRow> = self
+            .get_apps_ranking(start_date_str, end_date_str, None, None, None)?
+            .into_iter()
+            .filter(|a| a.range_seconds > 0)
+            .take(10)
+            .collect();
 
         Ok(DashboardOverview {
             start_date: start_date.format("%Y-%m-%d").to_string(),
@@ -951,8 +1212,8 @@ impl Database {
                  LEFT JOIN sessions s ON s.app_id = a.id
                  WHERE a.is_ignored = 0
                  GROUP BY a.id
-                 HAVING range_sec > 0 OR all_time_sec > 0
-                 ORDER BY range_sec DESC, all_time_sec DESC",
+                 HAVING range_sec > 0 OR all_time_sec > 0 OR a.source IN ('steam', 'epic', 'riot')
+                 ORDER BY range_sec DESC, all_time_sec DESC, a.display_name ASC",
             )
             .map_err(|e| e.to_string())?;
 

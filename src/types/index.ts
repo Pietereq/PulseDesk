@@ -16,6 +16,24 @@ export interface CategoryRule {
   overrideDisplayName: string | null;
   priority: number;
   enabled: boolean;
+  presentOnPc: boolean;
+}
+
+export interface IgnoredAppItem {
+  appId: number;
+  appKey: string;
+  displayName: string;
+  exeName: string;
+  source: string;
+  iconFile: string | null;
+}
+
+export interface GameScanResult {
+  totalGames: number;
+  newlyAdded: number;
+  steamCount: number;
+  epicCount: number;
+  riotCount: number;
 }
 
 export interface SessionItem {

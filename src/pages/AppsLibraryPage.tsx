@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
-import type { AppStatsRow, Category } from '../types';
+import { EyeOff, RefreshCw, Search } from 'lucide-react';
+import type { AppStatsRow, Category, GameScanResult } from '../types';
 import { formatDuration, sourceBadgeMeta } from '../lib/format';
 import { AppAvatar } from '../components/AppAvatar';
 
@@ -8,9 +8,10 @@ interface Props {
   apps: AppStatsRow[];
   categories: Category[];
   discoveredGamesCount: number;
-  onRescanGames: () => void;
+  onRescanGames: () => Promise<GameScanResult>;
   onSelectApp: (appId: number) => void;
   onChangeCategory: (appId: number, categoryId: number) => void;
+  onIgnoreApp: (appId: number, displayName: string) => Promise<void>;
 }
 
 const GROUP_TABS = [
@@ -37,11 +38,31 @@ export const AppsLibraryPage: React.FC<Props> = ({
   onRescanGames,
   onSelectApp,
   onChangeCategory,
+  onIgnoreApp,
 }) => {
   const [group, setGroup] = useState('all');
   const [source, setSource] = useState('all');
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'range' | 'allTime' | 'sessions'>('range');
+  const [scanning, setScanning] = useState(false);
+  const [scanMsg, setScanMsg] = useState<string | null>(null);
+
+  const handleScan = async () => {
+    setScanning(true);
+    setScanMsg(null);
+    try {
+      const res = await onRescanGames();
+      setScanMsg(
+        `Zeskanowano ${res.totalGames} gier (Steam: ${res.steamCount}, Epic: ${res.epicCount}, Riot: ${res.riotCount})` +
+          (res.newlyAdded > 0 ? ` — dodano ${res.newlyAdded} nowych do biblioteki!` : ' — biblioteka aktualna.')
+      );
+      setTimeout(() => setScanMsg(null), 6000);
+    } catch (e) {
+      setScanMsg(`Błąd skanowania gier: ${String(e)}`);
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -58,7 +79,11 @@ export const AppsLibraryPage: React.FC<Props> = ({
       .sort((a, b) => {
         if (sortBy === 'allTime') return b.allTimeSeconds - a.allTimeSeconds;
         if (sortBy === 'sessions') return b.sessionCount - a.sessionCount;
-        return b.rangeSeconds - a.rangeSeconds || b.allTimeSeconds - a.allTimeSeconds;
+        return (
+          b.rangeSeconds - a.rangeSeconds ||
+          b.allTimeSeconds - a.allTimeSeconds ||
+          a.displayName.localeCompare(b.displayName)
+        );
       });
   }, [apps, group, source, query, sortBy]);
 
@@ -83,13 +108,20 @@ export const AppsLibraryPage: React.FC<Props> = ({
           </div>
 
           <button
-            onClick={onRescanGames}
-            className="pd-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+            onClick={handleScan}
+            disabled={scanning}
+            className="pd-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Skanuj gry ({discoveredGamesCount} wykrytych)
+            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Skanowanie...' : `Skanuj gry (${discoveredGamesCount} wykrytych)`}
           </button>
         </div>
+
+        {scanMsg && (
+          <div className="text-xs px-3 py-2 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--text)] font-medium">
+            {scanMsg}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -134,7 +166,7 @@ export const AppsLibraryPage: React.FC<Props> = ({
 
       {filtered.length === 0 ? (
         <div className="pd-card p-12 text-center text-sm text-[var(--text-muted)]">
-          Brak pasujących aplikacji lub gier. Uruchom grę lub aplikację, a tracker zapisze ją automatycznie.
+          Brak pasujących aplikacji lub gier. Kliknij „Skanuj gry”, aby zaimportować zainstalowane gry ze Steam, Epic i Riot.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
@@ -194,16 +226,18 @@ export const AppsLibraryPage: React.FC<Props> = ({
                   <div>
                     <div className="text-[10px] text-[var(--text-muted)]">Sesje / Śr.</div>
                     <div className="text-[12px] font-medium text-[var(--text-secondary)]">
-                      {app.sessionCount} • {formatDuration(app.avgSessionSeconds, true)}
+                      {app.sessionCount > 0
+                        ? `${app.sessionCount} • ${formatDuration(app.avgSessionSeconds, true)}`
+                        : 'Wykryta'}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5">
                   <select
                     value={app.categoryId}
                     onChange={(e) => onChangeCategory(app.appId, Number(e.target.value))}
-                    className="pd-input flex-1 px-2.5 py-1.5 rounded-lg text-[11.5px] cursor-pointer"
+                    className="pd-input flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[11.5px] cursor-pointer"
                     style={{ borderLeft: `3px solid ${app.categoryColor}` }}
                   >
                     {categories.map((c) => (
@@ -213,8 +247,15 @@ export const AppsLibraryPage: React.FC<Props> = ({
                     ))}
                   </select>
                   <button
+                    onClick={() => onIgnoreApp(app.appId, app.displayName)}
+                    title="Wyłącz z liczenia i ukryj (np. Rainmeter / widgety)"
+                    className="pd-btn p-1.5 rounded-lg hover:text-rose-500 cursor-pointer shrink-0"
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                  </button>
+                  <button
                     onClick={() => onSelectApp(app.appId)}
-                    className="pd-btn px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer"
+                    className="pd-btn px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer shrink-0"
                   >
                     Szczegóły
                   </button>

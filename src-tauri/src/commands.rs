@@ -127,8 +127,141 @@ pub fn rename_app(
 }
 
 #[tauri::command]
-pub fn list_rules(state: State<'_, Arc<AppState>>) -> Result<Vec<CategoryRule>, String> {
-    state.db.list_rules()
+pub fn set_app_ignored(
+    state: State<'_, Arc<AppState>>,
+    app_id: i64,
+    ignored: bool,
+) -> Result<(), String> {
+    state.db.set_app_ignored(app_id, ignored)?;
+    let today = state.db.get_today_total_seconds();
+    state.live_status.write().today_total_seconds = today;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ignore_exe_by_name(
+    state: State<'_, Arc<AppState>>,
+    exe_name: String,
+) -> Result<IgnoredAppItem, String> {
+    let item = state.db.ignore_exe_by_name(&exe_name)?;
+    let today = state.db.get_today_total_seconds();
+    state.live_status.write().today_total_seconds = today;
+    Ok(item)
+}
+
+#[tauri::command]
+pub fn list_ignored_apps(state: State<'_, Arc<AppState>>) -> Result<Vec<IgnoredAppItem>, String> {
+    state.db.list_ignored_apps()
+}
+
+fn collect_windows_app_paths_exes() -> std::collections::HashSet<String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+        KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_WOW64_64KEY,
+    };
+
+    let mut exes = std::collections::HashSet::new();
+    let subkey: Vec<u16> = OsStr::new(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        let mut hkey: HKEY = ptr::null_mut();
+        let st = unsafe {
+            RegOpenKeyExW(
+                root,
+                subkey.as_ptr(),
+                0,
+                KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                &mut hkey,
+            )
+        };
+        if st != ERROR_SUCCESS {
+            continue;
+        }
+        let mut idx = 0u32;
+        loop {
+            let mut buf = [0u16; 260];
+            let mut len = buf.len() as u32;
+            let rc = unsafe {
+                RegEnumKeyExW(
+                    hkey,
+                    idx,
+                    buf.as_mut_ptr(),
+                    &mut len,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            };
+            if rc != ERROR_SUCCESS {
+                break;
+            }
+            idx += 1;
+            let name = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+            if name.ends_with(".exe") {
+                exes.insert(name);
+            }
+        }
+        unsafe { RegCloseKey(hkey) };
+    }
+    exes
+}
+
+#[tauri::command]
+pub fn list_rules(
+    state: State<'_, Arc<AppState>>,
+    only_present: Option<bool>,
+) -> Result<Vec<CategoryRule>, String> {
+    let mut rules = state.db.list_rules()?;
+    let (mut known_exes, mut known_names, known_paths) = state.db.list_known_app_fingerprints();
+
+    // Add currently running processes
+    for e in preexisting::collect_running_exe_names() {
+        known_exes.insert(e);
+    }
+    // Add Windows App Paths registered executables
+    for e in collect_windows_app_paths_exes() {
+        known_exes.insert(e);
+    }
+    // Add discovered games (Steam/Epic/Riot)
+    {
+        let cat = state.catalog.read();
+        for g in &cat.games {
+            known_names.push(g.display_name.to_lowercase());
+            for e in &g.exe_names_lower {
+                known_exes.insert(e.clone());
+            }
+        }
+    }
+
+    for r in &mut rules {
+        let pat_lo = r.pattern.trim().to_lowercase();
+        r.present_on_pc = match r.match_type.as_str() {
+            "exe" => known_exes.contains(&pat_lo),
+            "path" => known_paths.iter().any(|p| p.contains(&pat_lo)),
+            "title_contains" => {
+                known_names.iter().any(|n| n.contains(&pat_lo))
+                    || known_exes.iter().any(|e| e.contains(&pat_lo))
+            }
+            "title_regex" => regex::Regex::new(&r.pattern)
+                .map(|re| known_names.iter().any(|n| re.is_match(n)))
+                .unwrap_or(false),
+            "source" => true,
+            _ => false,
+        };
+    }
+
+    if only_present.unwrap_or(false) {
+        rules.retain(|r| r.present_on_pc);
+    }
+    Ok(rules)
 }
 
 #[tauri::command]
@@ -147,10 +280,18 @@ pub fn upsert_rule(
         &match_type,
         &pattern,
         category_id,
-        override_display_name,
+        override_display_name.clone(),
         priority,
         enabled,
     )?;
+    if enabled {
+        state.db.apply_rule_retroactively(
+            &match_type,
+            &pattern,
+            category_id,
+            override_display_name.as_deref(),
+        );
+    }
     state.mark_rules_changed();
     Ok(rid)
 }
@@ -163,11 +304,26 @@ pub fn delete_rule(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub fn rescan_games(state: State<'_, Arc<AppState>>) -> usize {
-    let fresh = GameCatalog::scan(&state.assets_dir);
-    let count = fresh.games.len();
-    *state.catalog.write() = fresh;
-    count
+pub async fn rescan_games(state: State<'_, Arc<AppState>>) -> Result<GameScanResult, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let fresh = GameCatalog::scan(&st.assets_dir);
+        let steam_count = fresh.games.iter().filter(|g| g.source == "steam").count();
+        let epic_count = fresh.games.iter().filter(|g| g.source == "epic").count();
+        let riot_count = fresh.games.iter().filter(|g| g.source == "riot").count();
+        let total_games = fresh.games.len();
+        let newly_added = st.db.sync_discovered_games(&fresh.games)?;
+        *st.catalog.write() = fresh;
+        Ok(GameScanResult {
+            total_games,
+            newly_added,
+            steam_count,
+            epic_count,
+            riot_count,
+        })
+    })
+    .await
+    .map_err(|e| format!("Błąd skanowania gier: {e}"))?
 }
 
 #[tauri::command]

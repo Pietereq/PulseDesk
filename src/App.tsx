@@ -200,8 +200,17 @@ export const App: React.FC = () => {
   };
 
   const handleRescanGames = async () => {
-    const count = await api.rescanGames();
-    setDiscoveredGames(count);
+    const result = await api.rescanGames();
+    setDiscoveredGames(result.totalGames);
+    await loadAnalytics();
+    return result;
+  };
+
+  const handleIgnoreApp = async (appId: number) => {
+    await api.setAppIgnored(appId, true);
+    await loadAnalytics();
+    const live = await api.getLiveStatus();
+    setLiveStatus(live);
   };
 
   const handleSaveSettings = async (next: AppSettings) => {
@@ -332,6 +341,7 @@ export const App: React.FC = () => {
               onRescanGames={handleRescanGames}
               onSelectApp={setSelectedAppId}
               onChangeCategory={handleChangeAppCategory}
+              onIgnoreApp={async (id) => handleIgnoreApp(id)}
             />
           )}
 
@@ -344,6 +354,7 @@ export const App: React.FC = () => {
               settings={settings}
               liveStatus={liveStatus}
               categories={categories}
+              apps={allApps}
               startDate={startDate}
               endDate={endDate}
               updateInfo={updateInfo}

@@ -22,6 +22,29 @@ pub struct CategoryRule {
     pub override_display_name: Option<String>,
     pub priority: i64,
     pub enabled: bool,
+    #[serde(default)]
+    pub present_on_pc: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnoredAppItem {
+    pub app_id: i64,
+    pub app_key: String,
+    pub display_name: String,
+    pub exe_name: String,
+    pub source: String,
+    pub icon_file: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameScanResult {
+    pub total_games: usize,
+    pub newly_added: usize,
+    pub steam_count: usize,
+    pub epic_count: usize,
+    pub riot_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

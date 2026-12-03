@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Edit3, Flame, History, X } from 'lucide-react';
+import { Clock, Edit3, EyeOff, Flame, History, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AppDetailResponse, Category } from '../types';
 import { formatDuration, formatTimeClock, sourceBadgeMeta } from '../lib/format';
@@ -137,9 +137,23 @@ export const AppDetailModal: React.FC<Props> = ({
             </div>
           </div>
 
-          <button onClick={onClose} className="pd-btn p-2 rounded-lg cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={async () => {
+                await api.setAppIgnored(app.appId, true);
+                onUpdated();
+                onClose();
+              }}
+              className="pd-btn px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 hover:text-rose-500 cursor-pointer"
+              title="Wyłącz z liczenia i ukryj w statystykach"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              Wyłącz z liczenia
+            </button>
+            <button onClick={onClose} className="pd-btn p-2 rounded-lg cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">

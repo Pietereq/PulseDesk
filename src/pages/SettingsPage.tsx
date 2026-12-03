@@ -7,6 +7,8 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Keyboard,
   Loader2,
   Palette,
@@ -21,8 +23,10 @@ import { api } from '../lib/api';
 import { ACCENT_PRESETS, THEMES } from '../lib/themes';
 import type {
   AppSettings,
+  AppStatsRow,
   Category,
   CategoryRule,
+  IgnoredAppItem,
   LiveStatus,
   ReminderRule,
   ThemeId,
@@ -34,6 +38,7 @@ interface Props {
   settings: AppSettings;
   liveStatus: LiveStatus | null;
   categories: Category[];
+  apps: AppStatsRow[];
   startDate: string;
   endDate: string;
   updateInfo: UpdateInfo | null;
@@ -50,6 +55,7 @@ export const SettingsPage: React.FC<Props> = ({
   settings,
   liveStatus,
   categories,
+  apps,
   startDate,
   endDate,
   updateInfo,
@@ -64,8 +70,11 @@ export const SettingsPage: React.FC<Props> = ({
   const [form, setForm] = useState<AppSettings>(settings);
   const [reminders, setReminders] = useState<ReminderRule[]>([]);
   const [rules, setRules] = useState<CategoryRule[]>([]);
+  const [ignoredApps, setIgnoredApps] = useState<IgnoredAppItem[]>([]);
+  const [showUnusedRules, setShowUnusedRules] = useState(false);
+  const [ignoreExeInput, setIgnoreExeInput] = useState('');
   const [dbPath, setDbPath] = useState('');
-  const [appVersion, setAppVersion] = useState('1.0.1');
+  const [appVersion, setAppVersion] = useState('1.0.5');
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -89,17 +98,35 @@ export const SettingsPage: React.FC<Props> = ({
   };
 
   const loadAux = async () => {
-    const [rems, rls, p, ver] = await Promise.all([
+    const [rems, rls, ign, p, ver] = await Promise.all([
       api.listReminders(),
-      api.listRules(),
+      api.listRules(false),
+      api.listIgnoredApps(),
       api.getDatabasePath(),
       api.getAppVersion(),
     ]);
     setReminders(rems);
     setRules(rls);
+    setIgnoredApps(ign);
     setDbPath(p);
     setAppVersion(ver);
   };
+
+  const handleIgnoreByExe = async () => {
+    if (!ignoreExeInput.trim()) return;
+    try {
+      const item = await api.ignoreExeByName(ignoreExeInput.trim());
+      setIgnoreExeInput('');
+      await loadAux();
+      await onCategoriesChanged();
+      showToast(`Wykluczono z liczenia: ${item.displayName} (${item.exeName})`);
+    } catch (e) {
+      showToast(`Błąd: ${String(e)}`);
+    }
+  };
+
+  const visibleRules = showUnusedRules ? rules : rules.filter((r) => r.presentOnPc);
+  const presentRulesCount = rules.filter((r) => r.presentOnPc).length;
 
   useEffect(() => {
     loadAux();
@@ -657,18 +684,105 @@ export const SettingsPage: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* 4. Custom Category Rules */}
+      {/* 4. Ignored / Excluded Apps */}
       <section className="pd-card p-5 flex flex-col gap-4">
-        <div className="flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-emerald-500" />
-          <div>
-            <h3 className="text-[15px] font-semibold text-[var(--text)]">
-              Reguły kategoryzacji aplikacji i kart
-            </h3>
-            <p className="text-xs text-[var(--text-muted)]">
-              Dodaj własne dopasowania po nazwie `.exe`, fragmencie tytułu okna/karty lub ścieżce
-            </p>
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2.5">
+            <EyeOff className="w-5 h-5 text-rose-500" />
+            <div>
+              <h3 className="text-[15px] font-semibold text-[var(--text)]">
+                Wykluczone aplikacje (wyłączone z liczenia)
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Ukryte aplikacje (np. Rainmeter, Wallpaper Engine, overlaye) nie są zliczane ani pokazywane w wykresach
+              </p>
+            </div>
           </div>
+          <span className="text-[11px] px-2.5 py-1 rounded-md bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-muted)] tabular-nums">
+            Wykluczonych: {ignoredApps.length}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={ignoreExeInput}
+            onChange={(e) => setIgnoreExeInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleIgnoreByExe()}
+            list="pc-apps-exe-list"
+            placeholder="Wpisz proces do wykluczenia (np. rainmeter.exe, wallpaper64.exe)..."
+            className="pd-input flex-1 min-w-[240px] px-3 py-2 rounded-lg text-xs"
+          />
+          <button
+            onClick={handleIgnoreByExe}
+            className="px-3.5 py-2 rounded-lg accent-pill text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <EyeOff className="w-3.5 h-3.5" />
+            Wyklucz z liczenia
+          </button>
+        </div>
+
+        <datalist id="pc-apps-exe-list">
+          {Array.from(new Set(apps.map((a) => a.exeName))).map((exe) => (
+            <option key={exe} value={exe} />
+          ))}
+        </datalist>
+
+        {ignoredApps.length === 0 ? (
+          <div className="text-xs text-[var(--text-muted)] py-2">
+            Brak ręcznie wykluczonych aplikacji. Możesz wykluczyć dowolną aplikację tutaj lub klikając ikonę oka na karcie w zakładce „Gry i aplikacje”.
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--border-subtle)] max-h-48 overflow-y-auto pr-1">
+            {ignoredApps.map((a) => (
+              <div key={a.appId} className="py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-semibold text-[var(--text)] truncate">{a.displayName}</span>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)] truncate">
+                    ({a.exeName})
+                  </span>
+                </div>
+                <button
+                  onClick={async () => {
+                    await api.setAppIgnored(a.appId, false);
+                    await loadAux();
+                    await onCategoriesChanged();
+                    showToast(`Przywrócono do liczenia: ${a.displayName}`);
+                  }}
+                  className="pd-btn px-2.5 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Eye className="w-3 h-3" />
+                  Przywróć
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Custom Category Rules (filtered to apps present on this PC) */}
+      <section className="pd-card p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-5 h-5 text-emerald-500" />
+            <div>
+              <h3 className="text-[15px] font-semibold text-[var(--text)]">
+                Reguły kategoryzacji aplikacji i kart
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Pokazywane są wyłącznie reguły dla aplikacji wykrytych na tym komputerze ({presentRulesCount} dopasowanych)
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-[11.5px] text-[var(--text-secondary)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showUnusedRules}
+              onChange={(e) => setShowUnusedRules(e.target.checked)}
+              className="accent-[var(--c1)]"
+            />
+            Pokaż też nieużywane domyślne ({rules.length - presentRulesCount})
+          </label>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -685,7 +799,8 @@ export const SettingsPage: React.FC<Props> = ({
           <input
             value={rulePattern}
             onChange={(e) => setRulePattern(e.target.value)}
-            placeholder="np. blender.exe lub antigravity"
+            list="pc-apps-exe-list"
+            placeholder="Wybierz lub wpisz np. discord.exe"
             className="pd-input sm:col-span-3 px-3 py-2 rounded-lg text-xs"
           />
           <input
@@ -714,42 +829,53 @@ export const SettingsPage: React.FC<Props> = ({
         </div>
 
         <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border-subtle)] pr-1">
-          {rules.map((r) => {
-            const cat = categories.find((c) => c.id === r.categoryId);
-            return (
-              <div key={r.id} className="py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono text-[10.5px]">
-                    {r.matchType}
-                  </span>
-                  <span className="font-mono text-[var(--text)] truncate">{r.pattern}</span>
-                  {r.overrideDisplayName && (
-                    <span className="text-[var(--text-muted)]">→ {r.overrideDisplayName}</span>
-                  )}
+          {visibleRules.length === 0 ? (
+            <div className="py-4 text-xs text-[var(--text-muted)] text-center">
+              Brak dopasowanych reguł dla aktualnie wykrytych aplikacji.
+            </div>
+          ) : (
+            visibleRules.map((r) => {
+              const cat = categories.find((c) => c.id === r.categoryId);
+              return (
+                <div key={r.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono text-[10.5px]">
+                      {r.matchType}
+                    </span>
+                    <span className="font-mono text-[var(--text)] truncate">{r.pattern}</span>
+                    {r.overrideDisplayName && (
+                      <span className="text-[var(--text-muted)]">→ {r.overrideDisplayName}</span>
+                    )}
+                    {!r.presentOnPc && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] text-[var(--text-muted)]">
+                        nie wykryto na PC
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className="px-2 py-0.5 rounded text-[11px] font-semibold"
+                      style={{
+                        background: `${cat?.color ?? '#64748b'}22`,
+                        color: cat?.color ?? 'var(--text-secondary)',
+                      }}
+                    >
+                      {cat?.name ?? 'Inne'}
+                    </span>
+                    <button
+                      onClick={async () => {
+                        await api.deleteRule(r.id);
+                        await loadAux();
+                      }}
+                      className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span
-                    className="px-2 py-0.5 rounded text-[11px] font-semibold"
-                    style={{
-                      background: `${cat?.color ?? '#64748b'}22`,
-                      color: cat?.color ?? 'var(--text-secondary)',
-                    }}
-                  >
-                    {cat?.name ?? 'Inne'}
-                  </span>
-                  <button
-                    onClick={async () => {
-                      await api.deleteRule(r.id);
-                      await loadAux();
-                    }}
-                    className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </section>
 

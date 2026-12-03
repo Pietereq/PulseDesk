@@ -6,7 +6,9 @@ import type {
   Category,
   CategoryRule,
   DashboardOverview,
+  GameScanResult,
   HeatmapDay,
+  IgnoredAppItem,
   KanbanCard,
   KanbanColumn,
   KanbanSubtask,
@@ -59,7 +61,12 @@ export const api = {
     invoke<void>('set_app_category', { appId, categoryId }),
   renameApp: (appId: number, newName: string) =>
     invoke<void>('rename_app', { appId, newName }),
-  listRules: () => invoke<CategoryRule[]>('list_rules'),
+  setAppIgnored: (appId: number, ignored: boolean) =>
+    invoke<void>('set_app_ignored', { appId, ignored }),
+  ignoreExeByName: (exeName: string) =>
+    invoke<IgnoredAppItem>('ignore_exe_by_name', { exeName }),
+  listIgnoredApps: () => invoke<IgnoredAppItem[]>('list_ignored_apps'),
+  listRules: (onlyPresent?: boolean) => invoke<CategoryRule[]>('list_rules', { onlyPresent }),
   upsertRule: (rule: {
     id?: number | null;
     matchType: string;
@@ -70,7 +77,7 @@ export const api = {
     enabled: boolean;
   }) => invoke<number>('upsert_rule', rule),
   deleteRule: (id: number) => invoke<void>('delete_rule', { id }),
-  rescanGames: () => invoke<number>('rescan_games'),
+  rescanGames: () => invoke<GameScanResult>('rescan_games'),
   getDiscoveredGamesCount: () => invoke<number>('get_discovered_games_count'),
   scanPreexistingApps: () => invoke<PreexistingScanResult>('scan_preexisting_apps'),
 

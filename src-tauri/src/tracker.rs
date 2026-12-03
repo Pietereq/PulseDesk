@@ -306,6 +306,29 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                 );
                 drop(catalog_guard);
 
+                // Respect user-excluded/ignored apps (e.g. Rainmeter, Wallpaper Engine)
+                if state
+                    .db
+                    .is_app_key_ignored(&classified.app_key, &classified.exe_name)
+                {
+                    if let Some(prev) = active.take() {
+                        let _ = state.db.update_session_end(
+                            prev.session_id,
+                            prev.app_id,
+                            now_ts,
+                            &prev.window_title,
+                            prev.is_fullscreen,
+                        );
+                        cached_today_base = state.db.get_today_total_seconds();
+                    }
+                    let mut ls = state.live_status.write();
+                    ls.current_app_name = None;
+                    ls.current_category_name = Some("Wykluczona z liczenia".into());
+                    ls.current_session_seconds = 0;
+                    ls.today_total_seconds = cached_today_base;
+                    continue;
+                }
+
                 let same_app = active
                     .as_ref()
                     .map(|s| s.app_key == classified.app_key)

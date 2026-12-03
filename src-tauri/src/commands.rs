@@ -6,6 +6,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use crate::autostart;
 use crate::games::GameCatalog;
 use crate::models::*;
+use crate::preexisting::{self, PreexistingScanResult};
 use crate::state::AppState;
 use crate::updater::{self, UpdateInfo};
 use crate::wellness;
@@ -172,6 +173,21 @@ pub fn rescan_games(state: State<'_, Arc<AppState>>) -> usize {
 #[tauri::command]
 pub fn get_discovered_games_count(state: State<'_, Arc<AppState>>) -> usize {
     state.catalog.read().games.len()
+}
+
+#[tauri::command]
+pub async fn scan_preexisting_apps(
+    state: State<'_, Arc<AppState>>,
+) -> Result<PreexistingScanResult, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let res = preexisting::scan_and_record_preexisting(&st);
+        let today = st.db.get_today_total_seconds();
+        st.live_status.write().today_total_seconds = today;
+        res
+    })
+    .await
+    .map_err(|e| format!("Błąd skanowania uruchomionych aplikacji: {e}"))
 }
 
 // ==================== KANBAN ====================

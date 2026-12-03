@@ -6,6 +6,7 @@ mod db;
 mod games;
 mod icons;
 mod models;
+mod preexisting;
 mod state;
 mod tracker;
 mod updater;
@@ -246,6 +247,21 @@ pub fn run() {
                 show_main_window(&handle);
             }
 
+            // Scan already-running apps/games at startup (backfills today's pre-startup uptime without double-counting)
+            if app_state.settings.read().track_preexisting_on_startup {
+                let st_pre = app_state.clone();
+                let h_pre = handle.clone();
+                std::thread::Builder::new()
+                    .name("pulsedesk-preexisting".into())
+                    .spawn(move || {
+                        let res = preexisting::scan_and_record_preexisting(&st_pre);
+                        let today = st_pre.db.get_today_total_seconds();
+                        st_pre.live_status.write().today_total_seconds = today;
+                        let _ = h_pre.emit("tracker:preexisting-scanned", res);
+                    })
+                    .ok();
+            }
+
             // Start background daemons
             start_windhawk_watcher(handle.clone(), app_state.clone());
             tracker::start_tracker_thread(handle.clone(), app_state.clone());
@@ -294,6 +310,7 @@ pub fn run() {
             commands::delete_rule,
             commands::rescan_games,
             commands::get_discovered_games_count,
+            commands::scan_preexisting_apps,
             commands::get_kanban_board,
             commands::create_kanban_column,
             commands::update_kanban_column,

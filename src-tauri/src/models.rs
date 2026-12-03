@@ -45,6 +45,7 @@ pub struct SessionItem {
     pub end_ts: i64,
     pub duration_sec: i64,
     pub is_fullscreen: bool,
+    pub is_background: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -276,6 +277,8 @@ pub struct AppSettings {
     pub theme: String,
     #[serde(default = "default_density")]
     pub density: String,
+    #[serde(default = "default_true")]
+    pub track_preexisting_on_startup: bool,
 }
 
 impl Default for AppSettings {
@@ -295,6 +298,7 @@ impl Default for AppSettings {
             auto_check_updates: true,
             theme: default_theme(),
             density: default_density(),
+            track_preexisting_on_startup: true,
         }
     }
 }

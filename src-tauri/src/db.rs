@@ -144,6 +144,13 @@ impl Database {
             ",
         )
         .map_err(|e| format!("Błąd migracji SQLite: {e}"))?;
+
+        // Idempotent schema upgrade for existing databases: add is_background column
+        let _ = conn.execute(
+            "ALTER TABLE sessions ADD COLUMN is_background INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+
         Ok(())
     }
 
@@ -628,19 +635,64 @@ impl Database {
         Ok(())
     }
 
+    pub fn get_last_session_end_for_app(&self, app_id: i64) -> Option<i64> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT MAX(end_ts) FROM sessions WHERE app_id = ?1",
+            params![app_id],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .ok()
+        .flatten()
+    }
+
+    pub fn insert_background_session(
+        &self,
+        app_id: i64,
+        window_title: &str,
+        sub_context: Option<&str>,
+        start_ts: i64,
+        end_ts: i64,
+    ) -> Result<i64, String> {
+        let duration = (end_ts - start_ts).max(1);
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT INTO sessions (app_id, window_title, sub_context, start_ts, end_ts, duration_sec, is_afk, is_fullscreen, is_background)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 1)",
+            params![app_id, window_title, sub_context, start_ts, end_ts, duration],
+        )
+        .map_err(|e| e.to_string())?;
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "UPDATE apps SET last_seen_ts = MAX(last_seen_ts, ?1) WHERE id = ?2",
+            params![end_ts, app_id],
+        )
+        .ok();
+        Ok(id)
+    }
+
     pub fn get_today_total_seconds(&self) -> i64 {
         let today = Local::now().date_naive();
         let (start_ts, end_ts) = date_range_to_timestamps(today, today);
         let conn = self.conn.lock();
-        conn.query_row(
-            "SELECT COALESCE(SUM(MIN(s.end_ts, ?2) - MAX(s.start_ts, ?1)), 0)
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT s.start_ts, s.end_ts
              FROM sessions s
              JOIN apps a ON a.id = s.app_id
              WHERE s.is_afk = 0 AND a.is_ignored = 0 AND s.end_ts > ?1 AND s.start_ts < ?2",
-            params![start_ts, end_ts],
-            |r| r.get(0),
-        )
-        .unwrap_or(0)
+        ) else {
+            return 0;
+        };
+        let intervals: Vec<(i64, i64)> = stmt
+            .query_map(params![start_ts, end_ts], |r| {
+                let s = r.get::<_, i64>(0)?.max(start_ts);
+                let e = r.get::<_, i64>(1)?.min(end_ts);
+                Ok((s, e))
+            })
+            .ok()
+            .map(|rows| rows.flatten().filter(|(s, e)| e > s).collect())
+            .unwrap_or_default();
+        merge_intervals_duration(intervals)
     }
 
     // ==================== ANALYTICS QUERIES ====================
@@ -660,17 +712,26 @@ impl Database {
 
         let conn = self.conn.lock();
 
-        // Previous period total
-        let previous_period_seconds: i64 = conn
-            .query_row(
-                "SELECT COALESCE(SUM(MIN(s.end_ts, ?2) - MAX(s.start_ts, ?1)), 0)
-                 FROM sessions s
-                 JOIN apps a ON a.id = s.app_id
-                 WHERE s.is_afk = 0 AND a.is_ignored = 0 AND s.end_ts > ?1 AND s.start_ts < ?2",
-                params![prev_start_ts, prev_end_ts],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
+        // Previous period total (overlap-safe wall-clock union)
+        let previous_period_seconds: i64 = {
+            let mut pstmt = conn
+                .prepare(
+                    "SELECT s.start_ts, s.end_ts
+                     FROM sessions s
+                     JOIN apps a ON a.id = s.app_id
+                     WHERE s.is_afk = 0 AND a.is_ignored = 0 AND s.end_ts > ?1 AND s.start_ts < ?2",
+                )
+                .map_err(|e| e.to_string())?;
+            let ivs: Vec<(i64, i64)> = pstmt
+                .query_map(params![prev_start_ts, prev_end_ts], |r| {
+                    Ok((r.get::<_, i64>(0)?.max(prev_start_ts), r.get::<_, i64>(1)?.min(prev_end_ts)))
+                })
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .filter(|(s, e)| e > s)
+                .collect();
+            merge_intervals_duration(ivs)
+        };
 
         // Fetch all overlapping sessions for exact day splitting + category breakdown
         let mut stmt = conn
@@ -683,7 +744,8 @@ impl Database {
             )
             .map_err(|e| e.to_string())?;
 
-        let mut total_seconds: i64 = 0;
+        let mut raw_intervals: Vec<(i64, i64)> = Vec::new();
+        let mut category_sum_seconds: i64 = 0;
         let mut longest_session_seconds: i64 = 0;
         let mut cat_totals: HashMap<i64, (String, String, String, String, i64)> = HashMap::new();
         let mut group_totals: HashMap<String, i64> = HashMap::new();
@@ -731,7 +793,8 @@ impl Database {
                 continue;
             }
             let dur = clamped_end - clamped_start;
-            total_seconds += dur;
+            raw_intervals.push((clamped_start, clamped_end));
+            category_sum_seconds += dur;
             if dur > longest_session_seconds {
                 longest_session_seconds = dur;
             }
@@ -765,6 +828,9 @@ impl Database {
             }
         }
 
+        let total_seconds = merge_intervals_duration(raw_intervals);
+        let pct_denom = category_sum_seconds.max(1);
+
         let active_days = daily_map.values().filter(|d| d.total_seconds > 0).count() as i64;
         let daily_average_seconds = if active_days > 0 {
             total_seconds / active_days
@@ -787,8 +853,8 @@ impl Database {
                 group_type,
                 color,
                 seconds,
-                percentage: if total_seconds > 0 {
-                    (seconds as f64 / total_seconds as f64) * 100.0
+                percentage: if category_sum_seconds > 0 {
+                    (seconds as f64 / pct_denom as f64) * 100.0
                 } else {
                     0.0
                 },
@@ -818,8 +884,8 @@ impl Database {
                         label: (*label).to_string(),
                         color: (*color).to_string(),
                         seconds: sec,
-                        percentage: if total_seconds > 0 {
-                            (sec as f64 / total_seconds as f64) * 100.0
+                        percentage: if category_sum_seconds > 0 {
+                            (sec as f64 / pct_denom as f64) * 100.0
                         } else {
                             0.0
                         },
@@ -950,7 +1016,7 @@ impl Database {
             .prepare(
                 "SELECT s.id, a.id, a.app_key, a.display_name, a.exe_name, a.source,
                         a.icon_file, a.cover_file, c.id, c.name, c.color, c.group_type,
-                        s.window_title, s.sub_context, s.start_ts, s.end_ts, s.is_fullscreen
+                        s.window_title, s.sub_context, s.start_ts, s.end_ts, s.is_fullscreen, s.is_background
                  FROM sessions s
                  JOIN apps a ON a.id = s.app_id
                  JOIN categories c ON c.id = a.category_id
@@ -984,6 +1050,7 @@ impl Database {
                     end_ts: ce,
                     duration_sec: (ce - cs).max(1),
                     is_fullscreen: r.get::<_, i64>(16)? != 0,
+                    is_background: r.get::<_, i64>(17).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1283,7 +1350,7 @@ impl Database {
             .prepare(
                 "SELECT s.id, a.id, a.app_key, a.display_name, a.exe_name, a.source,
                         a.icon_file, a.cover_file, c.id, c.name, c.color, c.group_type,
-                        s.window_title, s.sub_context, s.start_ts, s.end_ts, s.duration_sec, s.is_fullscreen
+                        s.window_title, s.sub_context, s.start_ts, s.end_ts, s.duration_sec, s.is_fullscreen, s.is_background
                  FROM sessions s
                  JOIN apps a ON a.id = s.app_id
                  JOIN categories c ON c.id = a.category_id
@@ -1313,6 +1380,7 @@ impl Database {
                     end_ts: r.get(15)?,
                     duration_sec: r.get(16)?,
                     is_fullscreen: r.get::<_, i64>(17)? != 0,
+                    is_background: r.get::<_, i64>(18).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?
@@ -1727,6 +1795,27 @@ impl Database {
         }
         Ok(csv)
     }
+}
+
+fn merge_intervals_duration(mut intervals: Vec<(i64, i64)>) -> i64 {
+    if intervals.is_empty() {
+        return 0;
+    }
+    intervals.sort_unstable_by_key(|&(s, _)| s);
+    let mut total = 0i64;
+    let mut cur_s = intervals[0].0;
+    let mut cur_e = intervals[0].1;
+    for (s, e) in intervals.into_iter().skip(1) {
+        if s <= cur_e {
+            cur_e = cur_e.max(e);
+        } else {
+            total += (cur_e - cur_s).max(0);
+            cur_s = s;
+            cur_e = e;
+        }
+    }
+    total += (cur_e - cur_s).max(0);
+    total
 }
 
 fn csv_escape(s: &str) -> String {

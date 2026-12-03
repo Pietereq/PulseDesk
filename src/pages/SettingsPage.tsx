@@ -605,6 +605,44 @@ export const SettingsPage: React.FC<Props> = ({
               />
               Nie oznaczaj AFK w trybie pełnoekranowym
             </label>
+            <label className="inline-flex items-center gap-2 text-[var(--text)] font-medium cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={form.trackPreexistingOnStartup}
+                onChange={async (e) => {
+                  const next = { ...form, trackPreexistingOnStartup: e.target.checked };
+                  setForm(next);
+                  await onSaveSettings(next);
+                  showToast(
+                    e.target.checked
+                      ? 'Włączono doliczanie aplikacji uruchomionych przed startem.'
+                      : 'Wyłączono doliczanie aplikacji sprzed startu.'
+                  );
+                }}
+                className="accent-[var(--c1)] w-4 h-4"
+              />
+              Zliczaj aplikacje już uruchomione w momencie startu PulseDesk
+            </label>
+            <div className="pt-0.5">
+              <button
+                onClick={async () => {
+                  const res = await api.scanPreexistingApps();
+                  await onCategoriesChanged();
+                  if (res.appsFound > 0) {
+                    const mins = Math.round(res.totalBackfilledSeconds / 60);
+                    showToast(
+                      `Doliczono ${res.appsFound} uruchomionych aplikacji (~${mins}m): ${res.appNames.slice(0, 4).join(', ')}${res.appNames.length > 4 ? '…' : ''}`
+                    );
+                  } else {
+                    showToast('Wszystkie aktualnie uruchomione aplikacje są już zliczone.');
+                  }
+                }}
+                className="pd-btn px-3 py-1.5 rounded-lg text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Skanuj uruchomione aplikacje teraz
+              </button>
+            </div>
           </div>
         </div>
 

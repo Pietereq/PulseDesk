@@ -154,6 +154,10 @@ export const App: React.FC = () => {
       setUpdateProgress(ev.payload);
     }).then((u) => unsubs.push(u));
 
+    listen('tracker:preexisting-scanned', () => {
+      loadAnalytics();
+    }).then((u) => unsubs.push(u));
+
     return () => {
       unsubs.forEach((u) => u());
     };

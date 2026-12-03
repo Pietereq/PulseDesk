@@ -1,6 +1,6 @@
 [package]
 name = "pulsedesk"
-version = "1.0.2"
+version = "1.0.3"
 description = "100% lokalny dashboard czasu, gier i zadan na Windows"
 authors = ["Pedro"]
 edition = "2021"
@@ -38,6 +38,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Shell",
     "Win32_System_Threading",
     "Win32_System_SystemInformation",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Registry",
     "Win32_Graphics_Gdi",
     "Win32_Networking_WinHttp",

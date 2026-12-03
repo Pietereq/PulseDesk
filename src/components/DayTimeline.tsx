@@ -144,6 +144,14 @@ export const DayTimeline: React.FC<Props> = ({
                             <Maximize2 className="w-3 h-3" />
                           </span>
                         )}
+                        {s.isBackground && (
+                          <span
+                            title="Aplikacja uruchomiona przed startem PulseDesk"
+                            className="text-[9.5px] font-medium px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-muted)] shrink-0"
+                          >
+                            Przed startem
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
                         {s.windowTitle || s.exeName}

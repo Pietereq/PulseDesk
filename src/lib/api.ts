@@ -11,6 +11,7 @@ import type {
   KanbanColumn,
   KanbanSubtask,
   LiveStatus,
+  PreexistingScanResult,
   ReminderRule,
   SessionItem,
   TimeOfDayAnalytics,
@@ -71,6 +72,7 @@ export const api = {
   deleteRule: (id: number) => invoke<void>('delete_rule', { id }),
   rescanGames: () => invoke<number>('rescan_games'),
   getDiscoveredGamesCount: () => invoke<number>('get_discovered_games_count'),
+  scanPreexistingApps: () => invoke<PreexistingScanResult>('scan_preexisting_apps'),
 
   // Kanban (Trello-style)
   getKanbanBoard: (includeArchived = false) =>

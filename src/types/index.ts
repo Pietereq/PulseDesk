@@ -37,6 +37,13 @@ export interface SessionItem {
   endTs: number;
   durationSec: number;
   isFullscreen: boolean;
+  isBackground: boolean;
+}
+
+export interface PreexistingScanResult {
+  appsFound: number;
+  totalBackfilledSeconds: number;
+  appNames: string[];
 }
 
 export interface CategoryBreakdown {
@@ -219,6 +226,7 @@ export interface AppSettings {
   autoCheckUpdates: boolean;
   theme: ThemeId;
   density: 'comfortable' | 'compact' | string;
+  trackPreexistingOnStartup: boolean;
 }
 
 export type ThemeId = 'obsidian' | 'oled' | 'graphite' | 'nord' | 'paper' | 'island';

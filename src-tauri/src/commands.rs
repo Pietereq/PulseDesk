@@ -326,8 +326,8 @@ pub fn delete_reminder(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), S
 pub fn test_wellness_pill(app: AppHandle, state: State<'_, Arc<AppState>>) {
     let payload = WellnessPillPayload {
         reminder_id: 0,
-        title: "Napij się wody & rozciągnij!".to_string(),
-        message: "Tak wygląda dyskretna pigułka przypomnień PulseDesk — zsynchronizowana z Twoim akcentem.".to_string(),
+        title: "Napij się wody i rozciągnij!".to_string(),
+        message: "Krótka przerwa na regenerację — wygląd dopasowany do Twojego motywu.".to_string(),
         icon: "droplets".to_string(),
         active_minutes: 45,
     };

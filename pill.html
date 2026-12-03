@@ -1,11 +1,19 @@
 <!doctype html>
-<html lang="pl" class="dark">
+<html lang="pl" class="pill-html">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PulseDesk — Przypomnienie</title>
+    <style>
+      html, body, #pill-root {
+        background: transparent !important;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+      }
+    </style>
   </head>
-  <body class="bg-transparent overflow-hidden select-none">
+  <body class="pill-body bg-transparent overflow-hidden select-none">
     <div id="pill-root"></div>
     <script type="module" src="/src/pill-main.tsx"></script>
   </body>

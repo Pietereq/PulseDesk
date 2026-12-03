@@ -76,7 +76,7 @@ pub fn show_pill_window(app: &AppHandle, payload: &WellnessPillPayload) {
         if let Ok(Some(monitor)) = win.primary_monitor() {
             let size = monitor.size();
             let scale = monitor.scale_factor();
-            let pill_w = (440.0 * scale) as i32;
+            let pill_w = (472.0 * scale) as i32;
             let x = ((size.width as i32) - pill_w) / 2;
             let y = (54.0 * scale) as i32;
             let _ = win.set_position(PhysicalPosition::new(x, y));

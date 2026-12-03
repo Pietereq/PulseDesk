@@ -52,16 +52,17 @@ const WellnessPillApp: React.FC = () => {
   };
 
   return (
-    <div className="w-screen h-screen flex items-center justify-center p-2 bg-transparent">
+    <div className="w-screen h-screen flex items-center justify-center p-3 bg-transparent">
       <div
-        className="animate-pill-drop w-full max-w-[424px] rounded-2xl px-4 py-3 flex items-center gap-3.5 shadow-2xl border"
+        className="animate-pill-drop w-full rounded-[22px] px-4 py-3 flex items-center gap-3.5 border"
         style={{
           background: 'var(--modal-bg)',
           borderColor: 'var(--border-strong)',
           color: 'var(--text)',
+          boxShadow: '0 6px 18px rgba(0, 0, 0, 0.38)',
         }}
       >
-        <div className="w-9 h-9 rounded-xl accent-bg flex items-center justify-center shrink-0">
+        <div className="w-10 h-10 rounded-[14px] accent-bg flex items-center justify-center shrink-0">
           <Icon className="w-4 h-4 text-white" />
         </div>
 
@@ -69,30 +70,30 @@ const WellnessPillApp: React.FC = () => {
           <div className="text-[13px] font-semibold leading-tight truncate text-[var(--text)]">
             {payload.title}
           </div>
-          <div className="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-snug mt-0.5">
+          <div className="text-[11.5px] text-[var(--text-muted)] leading-snug mt-0.5 line-clamp-2">
             {payload.message}
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={() => act('done')}
             title="Zrobione"
-            className="p-2 rounded-lg accent-bg text-white cursor-pointer"
+            className="p-2 rounded-xl accent-bg text-white cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => act('snooze')}
             title="Przypomnij za 10 min"
-            className="pd-btn p-2 rounded-lg cursor-pointer"
+            className="pd-btn p-2 rounded-xl cursor-pointer"
           >
             <Clock className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => act('mute_today')}
             title="Wycisz na dziś"
-            className="pd-btn p-2 rounded-lg hover:text-rose-500 cursor-pointer"
+            className="pd-btn p-2 rounded-xl hover:text-rose-500 cursor-pointer"
           >
             <VolumeX className="w-3.5 h-3.5" />
           </button>

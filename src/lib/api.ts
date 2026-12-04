@@ -3,10 +3,12 @@ import type {
   AppDetailResponse,
   AppSettings,
   AppStatsRow,
+  BackupFileInfo,
   Category,
   CategoryRule,
   DashboardOverview,
   GameScanResult,
+  GoalItem,
   HeatmapDay,
   IgnoredAppItem,
   KanbanCard,
@@ -137,7 +139,48 @@ export const api = {
   exportCsv: (startDate: string, endDate: string) =>
     invoke<string>('export_csv', { startDate, endDate }),
   backupSqlite: () => invoke<string>('backup_sqlite'),
+  listBackups: () => invoke<BackupFileInfo[]>('list_backups'),
+  restoreBackup: (backupPath: string) => invoke<string>('restore_backup', { backupPath }),
   getDatabasePath: () => invoke<string>('get_database_path'),
+
+  // Manual Sessions & App Management (v1.1.0)
+  deleteSession: (sessionId: number) => invoke<void>('delete_session', { sessionId }),
+  updateSessionDuration: (sessionId: number, newDurationSec: number) =>
+    invoke<void>('update_session_duration', { sessionId, newDurationSec }),
+  addManualSession: (params: {
+    appId: number;
+    windowTitle: string;
+    startTs: number;
+    durationSec: number;
+  }) => invoke<number>('add_manual_session', params),
+  mergeApps: (sourceAppId: number, targetAppId: number) =>
+    invoke<number>('merge_apps', { sourceAppId, targetAppId }),
+  addCustomApp: (params: {
+    displayName: string;
+    exeName: string;
+    categoryId: number;
+    source: string;
+  }) => invoke<number>('add_custom_app', params),
+
+  // Kanban Timer & Archive (v1.1.0)
+  addKanbanCardTime: (cardId: number, seconds: number) =>
+    invoke<number>('add_kanban_card_time', { cardId, seconds }),
+  archiveKanbanCard: (cardId: number, archived: boolean) =>
+    invoke<void>('archive_kanban_card', { cardId, archived }),
+
+  // Daily Goals & Limits (v1.1.0)
+  listGoals: () => invoke<GoalItem[]>('list_goals'),
+  upsertGoal: (params: {
+    id?: number | null;
+    targetType: string;
+    targetKey: string;
+    label: string;
+    goalKind: string;
+    minutesPerDay: number;
+    enabled: boolean;
+    notifyOnReach: boolean;
+  }) => invoke<number>('upsert_goal', params),
+  deleteGoal: (id: number) => invoke<void>('delete_goal', { id }),
 
   // GitHub Updater
   getAppVersion: () => invoke<string>('get_app_version'),

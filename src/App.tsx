@@ -9,6 +9,8 @@ import type {
   AppStatsRow,
   Category,
   DashboardOverview,
+  GoalItem,
+  KanbanCard,
   KanbanColumn,
   LiveStatus,
   NavTab,
@@ -20,6 +22,8 @@ import { Sidebar } from './components/Sidebar';
 import { DateRangePicker } from './components/DateRangePicker';
 import { AppDetailModal } from './components/AppDetailModal';
 import { UpdateBanner } from './components/UpdateBanner';
+import { CommandPalette } from './components/CommandPalette';
+import { FocusTimerBar } from './components/FocusTimerBar';
 import { OverviewPage } from './pages/OverviewPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
@@ -43,9 +47,13 @@ export const App: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [allApps, setAllApps] = useState<AppStatsRow[]>([]);
+  const [goals, setGoals] = useState<GoalItem[]>([]);
   const [kanbanColumns, setKanbanColumns] = useState<KanbanColumn[]>([]);
+  const [showArchivedKanban, setShowArchivedKanban] = useState(false);
   const [discoveredGames, setDiscoveredGames] = useState<number>(0);
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [focusCard, setFocusCard] = useState<KanbanCard | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
@@ -54,12 +62,14 @@ export const App: React.FC = () => {
 
   const loadAnalytics = useCallback(async () => {
     try {
-      const [ov, apps] = await Promise.all([
+      const [ov, apps, gs] = await Promise.all([
         api.getDashboardOverview(startDate, endDate),
         api.getAppsRanking({ startDate, endDate }),
+        api.listGoals(),
       ]);
       setOverview(ov);
       setAllApps(apps);
+      setGoals(gs);
     } catch (e) {
       console.error('Failed loading analytics', e);
     }
@@ -67,12 +77,12 @@ export const App: React.FC = () => {
 
   const loadKanban = useCallback(async () => {
     try {
-      const cols = await api.getKanbanBoard(false);
+      const cols = await api.getKanbanBoard(showArchivedKanban);
       setKanbanColumns(cols);
     } catch (e) {
       console.error(e);
     }
-  }, []);
+  }, [showArchivedKanban]);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -108,6 +118,47 @@ export const App: React.FC = () => {
     }, 15000);
     return () => clearInterval(id);
   }, [loadAnalytics]);
+
+  // Global keyboard shortcuts: Ctrl+K, Ctrl+1..6, ArrowLeft/Right on Timeline
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        const tabMap: Record<string, NavTab> = {
+          '1': 'overview',
+          '2': 'timeline',
+          '3': 'analytics',
+          '4': 'apps',
+          '5': 'kanban',
+          '6': 'settings',
+        };
+        if (tabMap[e.key]) {
+          e.preventDefault();
+          setActiveTab(tabMap[e.key]);
+          return;
+        }
+      }
+      // ArrowLeft / ArrowRight on Timeline when not typing in an input
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      const editing = tag === 'input' || tag === 'textarea' || tag === 'select';
+      if (!editing && !paletteOpen && selectedAppId === null && activeTab === 'timeline') {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setTimelineDate((d) => addDaysIso(d, -1));
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const today = todayIso();
+          setTimelineDate((d) => (d < today ? addDaysIso(d, 1) : d));
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab, paletteOpen, selectedAppId]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -267,6 +318,7 @@ export const App: React.FC = () => {
         currentTheme={(settings?.theme as ThemeId) ?? 'obsidian'}
         onSelectTheme={(t) => handleQuickApplyTheme(t)}
         onTogglePause={handleTogglePause}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
       />
 
       <main className="pd-main flex-1 h-full overflow-y-auto relative z-10 p-6 flex flex-col gap-5">
@@ -303,10 +355,13 @@ export const App: React.FC = () => {
           {activeTab === 'overview' && (
             <OverviewPage
               overview={overview}
+              goals={goals}
               kanbanColumns={kanbanColumns}
               onSelectApp={setSelectedAppId}
               onJumpToKanban={() => setActiveTab('kanban')}
               onJumpToApps={() => setActiveTab('apps')}
+              onJumpToSettings={() => setActiveTab('settings')}
+              onGoalsChanged={loadAnalytics}
             />
           )}
 
@@ -315,6 +370,7 @@ export const App: React.FC = () => {
               date={timelineDate}
               onChangeDate={setTimelineDate}
               categories={categories}
+              apps={allApps}
               onSelectApp={setSelectedAppId}
               onDataChanged={loadAnalytics}
             />
@@ -342,11 +398,19 @@ export const App: React.FC = () => {
               onSelectApp={setSelectedAppId}
               onChangeCategory={handleChangeAppCategory}
               onIgnoreApp={async (id) => handleIgnoreApp(id)}
+              onDataChanged={loadAnalytics}
             />
           )}
 
           {activeTab === 'kanban' && (
-            <KanbanPage columns={kanbanColumns} onRefresh={loadKanban} />
+            <KanbanPage
+              columns={kanbanColumns}
+              showArchived={showArchivedKanban}
+              onToggleShowArchived={setShowArchivedKanban}
+              onRefresh={loadKanban}
+              activeFocusCardId={focusCard?.id ?? null}
+              onStartFocus={(card) => setFocusCard(card)}
+            />
           )}
 
           {activeTab === 'settings' && settings && (
@@ -355,6 +419,7 @@ export const App: React.FC = () => {
               liveStatus={liveStatus}
               categories={categories}
               apps={allApps}
+              goals={goals}
               startDate={startDate}
               endDate={endDate}
               updateInfo={updateInfo}
@@ -367,6 +432,11 @@ export const App: React.FC = () => {
               onInstallUpdate={handleInstallUpdate}
               onQuickApplyTheme={handleQuickApplyTheme}
               onSaveSettings={handleSaveSettings}
+              onDataRestored={async () => {
+                await loadMeta();
+                await loadAnalytics();
+                await loadKanban();
+              }}
               onCategoriesChanged={async () => {
                 const cats = await api.listCategories();
                 setCategories(cats);
@@ -380,6 +450,7 @@ export const App: React.FC = () => {
       {selectedAppId !== null && (
         <AppDetailModal
           appId={selectedAppId}
+          allApps={allApps}
           startDate={startDate}
           endDate={endDate}
           categories={categories}
@@ -387,6 +458,43 @@ export const App: React.FC = () => {
           onUpdated={loadAnalytics}
         />
       )}
+
+      {focusCard && (
+        <FocusTimerBar
+          card={focusCard}
+          onFinishAndSave={async (cardId, elapsedSeconds) => {
+            await api.addKanbanCardTime(cardId, elapsedSeconds);
+            setFocusCard(null);
+            await loadKanban();
+          }}
+          onCancel={() => setFocusCard(null)}
+        />
+      )}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        apps={allApps}
+        isPaused={liveStatus?.trackingPaused ?? false}
+        onSelectTab={setActiveTab}
+        onSelectApp={setSelectedAppId}
+        onSelectTheme={(t) => handleQuickApplyTheme(t)}
+        onTogglePause={handleTogglePause}
+        onRescanGames={() => {
+          handleRescanGames();
+          setActiveTab('apps');
+        }}
+        onScanPreexisting={async () => {
+          await api.scanPreexistingApps();
+          await loadAnalytics();
+        }}
+        onCheckUpdates={async () => {
+          const info = await api.checkForUpdates();
+          setUpdateInfo(info);
+          setUpdateDismissed(false);
+          if (!info.updateAvailable) setActiveTab('settings');
+        }}
+      />
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -14,32 +14,48 @@ import {
 import {
   ArrowDownRight,
   ArrowUpRight,
+  Brain,
   CheckCircle2,
   Clock,
   Flame,
   KanbanSquare,
-  Layers,
+  Plus,
+  Sparkles,
+  Target,
   Trophy,
 } from 'lucide-react';
-import type { DashboardOverview, KanbanColumn } from '../types';
+import { api } from '../lib/api';
+import type { DashboardOverview, GoalItem, KanbanColumn } from '../types';
 import { formatDateShort, formatDuration, sourceBadgeMeta } from '../lib/format';
 import { AppAvatar } from '../components/AppAvatar';
 
 interface Props {
   overview: DashboardOverview | null;
+  goals: GoalItem[];
   kanbanColumns: KanbanColumn[];
   onSelectApp: (appId: number) => void;
   onJumpToKanban: () => void;
   onJumpToApps: () => void;
+  onJumpToSettings: () => void;
+  onGoalsChanged: () => Promise<void>;
 }
 
 export const OverviewPage: React.FC<Props> = ({
   overview,
+  goals,
   kanbanColumns,
   onSelectApp,
   onJumpToKanban,
   onJumpToApps,
+  onJumpToSettings,
+  onGoalsChanged,
 }) => {
+  const [addingGoal, setAddingGoal] = useState(false);
+  const [gLabel, setGLabel] = useState('');
+  const [gTargetKey, setGTargetKey] = useState('productivity');
+  const [gKind, setGKind] = useState<'min_daily' | 'max_daily'>('min_daily');
+  const [gMins, setGMins] = useState(120);
+
   if (!overview) {
     return (
       <div className="pd-card p-10 text-center text-[var(--text-muted)]">
@@ -47,6 +63,24 @@ export const OverviewPage: React.FC<Props> = ({
       </div>
     );
   }
+
+  const enabledGoals = goals.filter((g) => g.enabled);
+
+  const handleQuickAddGoal = async () => {
+    const label = gLabel.trim() || (gKind === 'min_daily' ? 'Nowy cel dzienny' : 'Nowy limit dzienny');
+    await api.upsertGoal({
+      targetType: 'group',
+      targetKey: gTargetKey,
+      label,
+      goalKind: gKind,
+      minutesPerDay: gMins,
+      enabled: true,
+      notifyOnReach: gKind === 'max_daily',
+    });
+    setGLabel('');
+    setAddingGoal(false);
+    await onGoalsChanged();
+  };
 
   const dailyChartData = overview.dailySeries.map((d) => ({
     date: formatDateShort(d.date),
@@ -110,6 +144,45 @@ export const OverviewPage: React.FC<Props> = ({
 
         <div className="pd-card p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-medium">
+            <span>Focus Score (Skupienie)</span>
+            <Brain
+              className="w-4 h-4"
+              style={{
+                color:
+                  overview.focusScore >= 65
+                    ? '#10b981'
+                    : overview.focusScore >= 35
+                      ? '#f59e0b'
+                      : 'var(--c1)',
+              }}
+            />
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-[var(--text)] tracking-tight">
+              {overview.focusScore}
+              <span className="text-sm font-medium text-[var(--text-muted)]">/100</span>
+            </span>
+            {overview.productivityDeltaPercent !== null && (
+              <span
+                className={`text-xs font-semibold inline-flex items-center ${
+                  overview.productivityDeltaPercent >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                }`}
+              >
+                {overview.productivityDeltaPercent >= 0 ? '+' : ''}
+                {overview.productivityDeltaPercent.toFixed(0)}% prod.
+              </span>
+            )}
+          </div>
+          <div className="text-xs text-[var(--text-muted)] flex items-center justify-between gap-2">
+            <span>Praca: {formatDuration(overview.productivitySeconds)}</span>
+            <span className="font-semibold text-[var(--text-secondary)]">
+              {overview.deepWorkBlocks} deep
+            </span>
+          </div>
+        </div>
+
+        <div className="pd-card p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-medium">
             <span>Średnia dzienna</span>
             <Flame className="w-4 h-4 text-amber-500" />
           </div>
@@ -124,33 +197,174 @@ export const OverviewPage: React.FC<Props> = ({
 
         <div className="pd-card p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-medium">
-            <span>Główna kategoria</span>
-            <Layers
-              className="w-4 h-4"
-              style={{ color: overview.topCategoryColor ?? 'var(--c1)' }}
-            />
-          </div>
-          <div className="text-lg font-bold text-[var(--text)] truncate">
-            {overview.topCategoryName ?? 'Brak danych'}
-          </div>
-          <div className="text-xs text-[var(--text-muted)]">
-            Czas:{' '}
-            <span className="text-[var(--text-secondary)] font-semibold">
-              {formatDuration(overview.topCategorySeconds)}
-            </span>
-          </div>
-        </div>
-
-        <div className="pd-card p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between text-[var(--text-muted)] text-xs font-medium">
             <span>Najdłuższa sesja</span>
             <Trophy className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="text-2xl font-bold text-[var(--text)] tracking-tight">
             {formatDuration(overview.longestSessionSeconds)}
           </div>
-          <div className="text-xs text-[var(--text-muted)]">Bez przerwy AFK</div>
+          <div className="text-xs text-[var(--text-muted)] truncate">
+            Top: <span className="text-[var(--text-secondary)] font-semibold">{overview.topCategoryName ?? 'Brak danych'}</span>
+          </div>
         </div>
+      </div>
+
+      {/* Smart Insights Strip */}
+      {overview.insights && overview.insights.length > 0 && (
+        <div className="pd-card px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text)] shrink-0">
+            <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--c1)' }} />
+            Wnioski z okresu:
+          </span>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--text-secondary)]">
+            {overview.insights.map((ins, i) => (
+              <span key={i} className="inline-flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--c1)] opacity-75" />
+                {ins}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Daily Goals & Limits Row */}
+      <div className="pd-card p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <Target className="w-4 h-4" style={{ color: 'var(--c1)' }} />
+            <h3 className="text-[14px] font-semibold text-[var(--text)]">
+              Dzienne cele, limity i passy (Streaks)
+            </h3>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setAddingGoal((v) => !v)}
+              className="pd-btn px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Dodaj cel / limit
+            </button>
+            <button
+              onClick={onJumpToSettings}
+              className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              Zarządzaj →
+            </button>
+          </div>
+        </div>
+
+        {addingGoal && (
+          <div className="p-3 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] flex flex-wrap items-center gap-2 text-xs">
+            <input
+              value={gLabel}
+              onChange={(e) => setGLabel(e.target.value)}
+              placeholder="Nazwa (np. Min. 2h kodowania)"
+              className="pd-input px-2.5 py-1.5 rounded-lg flex-1 min-w-[160px]"
+            />
+            <select
+              value={gTargetKey}
+              onChange={(e) => setGTargetKey(e.target.value)}
+              className="pd-input px-2.5 py-1.5 rounded-lg"
+            >
+              <option value="productivity">Produktywność</option>
+              <option value="gaming">Gry</option>
+              <option value="entertainment">Rozrywka</option>
+              <option value="apps">Aplikacje</option>
+            </select>
+            <select
+              value={gKind}
+              onChange={(e) => setGKind(e.target.value as 'min_daily' | 'max_daily')}
+              className="pd-input px-2.5 py-1.5 rounded-lg"
+            >
+              <option value="min_daily">Minimum dziennie</option>
+              <option value="max_daily">Limit (maksimum)</option>
+            </select>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                min={5}
+                max={720}
+                value={gMins}
+                onChange={(e) => setGMins(Number(e.target.value) || 30)}
+                className="pd-input w-20 px-2.5 py-1.5 rounded-lg tabular-nums"
+              />
+              <span className="text-[var(--text-muted)]">min</span>
+            </div>
+            <button
+              onClick={handleQuickAddGoal}
+              className="px-3 py-1.5 rounded-lg accent-bg text-white font-semibold cursor-pointer"
+            >
+              Zapisz
+            </button>
+          </div>
+        )}
+
+        {enabledGoals.length === 0 ? (
+          <div className="text-xs text-[var(--text-muted)] py-1">
+            Brak aktywnych celów dziennych. Dodaj pierwszy cel (np. min. 2h pracy lub limit 2h rozrywki).
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 tabular-nums">
+            {enabledGoals.map((g) => {
+              const targetSec = g.minutesPerDay * 60;
+              const pct = Math.min(100, g.progressPercent);
+              const barColor =
+                g.status === 'exceeded'
+                  ? '#ef4444'
+                  : g.status === 'warning'
+                    ? '#f59e0b'
+                    : g.status === 'achieved'
+                      ? '#10b981'
+                      : 'var(--c1)';
+              const statusLabel =
+                g.status === 'exceeded'
+                  ? 'Przekroczony'
+                  : g.status === 'warning'
+                    ? 'Blisko limitu'
+                    : g.status === 'achieved'
+                      ? 'Zaliczone'
+                      : g.goalKind === 'max_daily'
+                        ? 'W limicie'
+                        : 'W trakcie';
+              return (
+                <div
+                  key={g.id}
+                  className="p-3 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)] flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[var(--text)] truncate">
+                      {g.label}
+                    </span>
+                    <span
+                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
+                      style={{ background: `${barColor}22`, color: barColor }}
+                    >
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11.5px]">
+                    <span className="text-[var(--text-secondary)]">
+                      <strong className="text-[var(--text)]">{formatDuration(g.todaySeconds)}</strong> /{' '}
+                      {formatDuration(targetSec)}
+                    </span>
+                    {g.streakDays > 0 && (
+                      <span className="inline-flex items-center gap-1 text-amber-500 font-semibold text-[11px]">
+                        <Flame className="w-3 h-3" />
+                        {g.streakDays} {g.streakDays === 1 ? 'dzień' : 'dni'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[var(--bar-track)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${pct}%`, background: barColor }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Main Charts Row */}

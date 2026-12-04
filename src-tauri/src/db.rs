@@ -141,13 +141,28 @@ impl Database {
                 key TEXT PRIMARY KEY,
                 value_json TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS goals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target_type TEXT NOT NULL DEFAULT 'group',
+                target_key TEXT NOT NULL,
+                label TEXT NOT NULL,
+                goal_kind TEXT NOT NULL DEFAULT 'min_daily',
+                minutes_per_day INTEGER NOT NULL DEFAULT 60,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                notify_on_reach INTEGER NOT NULL DEFAULT 0
+            );
             ",
         )
         .map_err(|e| format!("Błąd migracji SQLite: {e}"))?;
 
-        // Idempotent schema upgrade for existing databases: add is_background column
+        // Idempotent schema upgrades for existing databases
         let _ = conn.execute(
             "ALTER TABLE sessions ADD COLUMN is_background INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE kanban_cards ADD COLUMN tracked_seconds INTEGER NOT NULL DEFAULT 0",
             [],
         );
 
@@ -320,6 +335,24 @@ impl Database {
                 params![json],
             )
             .map_err(|e| e.to_string())?;
+        }
+
+        // 6. Default Daily Goals & Limits
+        let goal_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM goals", [], |r| r.get(0))
+            .unwrap_or(0);
+        if goal_count == 0 {
+            let defaults = [
+                ("group", "productivity", "Produktywność dziennie", "min_daily", 120i64, 1i64, 0i64),
+                ("group", "entertainment", "Limit rozrywki", "max_daily", 180i64, 1i64, 1i64),
+            ];
+            for (ttype, tkey, label, kind, mins, en, notify) in defaults {
+                conn.execute(
+                    "INSERT INTO goals (target_type, target_key, label, goal_kind, minutes_per_day, enabled, notify_on_reach) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![ttype, tkey, label, kind, mins, en, notify],
+                )
+                .map_err(|e| e.to_string())?;
+            }
         }
 
         Ok(())
@@ -968,31 +1001,46 @@ impl Database {
 
         let conn = self.conn.lock();
 
-        // Previous period total (overlap-safe wall-clock union)
-        let previous_period_seconds: i64 = {
+        // Previous period total & productivity (overlap-safe wall-clock union)
+        let (previous_period_seconds, previous_productivity_seconds): (i64, i64) = {
             let mut pstmt = conn
                 .prepare(
-                    "SELECT s.start_ts, s.end_ts
+                    "SELECT s.start_ts, s.end_ts, c.group_type
                      FROM sessions s
                      JOIN apps a ON a.id = s.app_id
+                     JOIN categories c ON c.id = a.category_id
                      WHERE s.is_afk = 0 AND a.is_ignored = 0 AND s.end_ts > ?1 AND s.start_ts < ?2",
                 )
                 .map_err(|e| e.to_string())?;
-            let ivs: Vec<(i64, i64)> = pstmt
+            let mut all_ivs: Vec<(i64, i64)> = Vec::new();
+            let mut prod_ivs: Vec<(i64, i64)> = Vec::new();
+            let rows = pstmt
                 .query_map(params![prev_start_ts, prev_end_ts], |r| {
-                    Ok((r.get::<_, i64>(0)?.max(prev_start_ts), r.get::<_, i64>(1)?.min(prev_end_ts)))
+                    Ok((
+                        r.get::<_, i64>(0)?.max(prev_start_ts),
+                        r.get::<_, i64>(1)?.min(prev_end_ts),
+                        r.get::<_, String>(2)?,
+                    ))
                 })
-                .map_err(|e| e.to_string())?
-                .flatten()
-                .filter(|(s, e)| e > s)
-                .collect();
-            merge_intervals_duration(ivs)
+                .map_err(|e| e.to_string())?;
+            for item in rows.flatten() {
+                if item.1 > item.0 {
+                    all_ivs.push((item.0, item.1));
+                    if item.2 == "productivity" {
+                        prod_ivs.push((item.0, item.1));
+                    }
+                }
+            }
+            (
+                merge_intervals_duration(all_ivs),
+                merge_intervals_duration(prod_ivs),
+            )
         };
 
         // Fetch all overlapping sessions for exact day splitting + category breakdown
         let mut stmt = conn
             .prepare(
-                "SELECT s.start_ts, s.end_ts, c.id, c.slug, c.name, c.group_type, c.color
+                "SELECT s.start_ts, s.end_ts, c.id, c.slug, c.name, c.group_type, c.color, s.is_background
                  FROM sessions s
                  JOIN apps a ON a.id = s.app_id
                  JOIN categories c ON c.id = a.category_id
@@ -1001,6 +1049,8 @@ impl Database {
             .map_err(|e| e.to_string())?;
 
         let mut raw_intervals: Vec<(i64, i64)> = Vec::new();
+        let mut prod_intervals: Vec<(i64, i64)> = Vec::new();
+        let mut deep_work_blocks: i64 = 0;
         let mut category_sum_seconds: i64 = 0;
         let mut longest_session_seconds: i64 = 0;
         let mut cat_totals: HashMap<i64, (String, String, String, String, i64)> = HashMap::new();
@@ -1037,12 +1087,13 @@ impl Database {
                     r.get::<_, String>(4)?,
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
+                    r.get::<_, i64>(7).unwrap_or(0) != 0,
                 ))
             })
             .map_err(|e| e.to_string())?;
 
         for row in rows {
-            let (s_start, s_end, cid, slug, cname, gtype, ccolor) = row.map_err(|e| e.to_string())?;
+            let (s_start, s_end, cid, slug, cname, gtype, ccolor, is_bg) = row.map_err(|e| e.to_string())?;
             let clamped_start = s_start.max(start_ts);
             let clamped_end = s_end.min(end_ts);
             if clamped_end <= clamped_start {
@@ -1050,6 +1101,12 @@ impl Database {
             }
             let dur = clamped_end - clamped_start;
             raw_intervals.push((clamped_start, clamped_end));
+            if gtype == "productivity" {
+                prod_intervals.push((clamped_start, clamped_end));
+                if !is_bg && dur >= 1500 {
+                    deep_work_blocks += 1;
+                }
+            }
             category_sum_seconds += dur;
             if dur > longest_session_seconds {
                 longest_session_seconds = dur;
@@ -1085,6 +1142,7 @@ impl Database {
         }
 
         let total_seconds = merge_intervals_duration(raw_intervals);
+        let productivity_seconds = merge_intervals_duration(prod_intervals);
         let pct_denom = category_sum_seconds.max(1);
 
         let active_days = daily_map.values().filter(|d| d.total_seconds > 0).count() as i64;
@@ -1098,6 +1156,28 @@ impl Database {
             Some(((total_seconds - previous_period_seconds) as f64 / previous_period_seconds as f64) * 100.0)
         } else {
             None
+        };
+
+        let productivity_delta_percent = if previous_productivity_seconds > 0 {
+            Some(
+                ((productivity_seconds - previous_productivity_seconds) as f64
+                    / previous_productivity_seconds as f64)
+                    * 100.0,
+            )
+        } else {
+            None
+        };
+
+        // Focus score (0-100): weighted share of productivity + deep work blocks bonus
+        let focus_score: u8 = if total_seconds == 0 {
+            0
+        } else {
+            let prod_ratio = (productivity_seconds as f64 / total_seconds.max(1) as f64).min(1.0);
+            let apps_sec = *group_totals.get("apps").unwrap_or(&0);
+            let apps_ratio = (apps_sec as f64 / category_sum_seconds.max(1) as f64).min(1.0);
+            let deep_bonus = (deep_work_blocks as f64 * 6.0).min(24.0);
+            let raw = (prod_ratio * 76.0) + (apps_ratio * 12.0) + deep_bonus;
+            raw.round().clamp(0.0, 100.0) as u8
         };
 
         let mut by_category: Vec<CategoryBreakdown> = cat_totals
@@ -1163,6 +1243,48 @@ impl Database {
             .take(10)
             .collect();
 
+        // Human-readable Polish insights
+        let mut insights: Vec<String> = Vec::new();
+        if let Some(pd) = productivity_delta_percent {
+            if pd >= 5.0 {
+                insights.push(format!(
+                    "Produktywność wzrosła o {:.0}% względem poprzedniego okresu.",
+                    pd
+                ));
+            } else if pd <= -5.0 {
+                insights.push(format!(
+                    "Produktywność spadła o {:.0}% względem poprzedniego okresu.",
+                    pd.abs()
+                ));
+            } else {
+                insights.push("Produktywność utrzymuje się na stabilnym poziomie.".into());
+            }
+        }
+        if deep_work_blocks > 0 {
+            let block_word = if deep_work_blocks == 1 {
+                "blok głębokiej pracy"
+            } else if deep_work_blocks < 5 {
+                "bloki głębokiej pracy"
+            } else {
+                "bloków głębokiej pracy"
+            };
+            insights.push(format!(
+                "Zaliczone {} {} (sesje produktywne >= 25 min).",
+                deep_work_blocks, block_word
+            ));
+        }
+        if let Some(first_app) = top_apps.first() {
+            let share = if total_seconds > 0 {
+                ((first_app.range_seconds as f64 / total_seconds as f64) * 100.0).min(100.0)
+            } else {
+                0.0
+            };
+            insights.push(format!(
+                "Najwięcej czasu pochłonęło {} ({:.0}% całego okresu).",
+                first_app.display_name, share
+            ));
+        }
+
         Ok(DashboardOverview {
             start_date: start_date.format("%Y-%m-%d").to_string(),
             end_date: end_date.format("%Y-%m-%d").to_string(),
@@ -1179,6 +1301,12 @@ impl Database {
             by_group,
             daily_series: daily_map.into_values().collect(),
             top_apps,
+            focus_score,
+            productivity_seconds,
+            previous_productivity_seconds,
+            productivity_delta_percent,
+            deep_work_blocks,
+            insights,
         })
     }
 
@@ -1648,12 +1776,164 @@ impl Database {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
 
+        // Top window titles / projects breakdown within the selected date range
+        let (start_date, end_date) = parse_date_bounds(start_date_str, end_date_str)?;
+        let (start_ts, end_ts) = date_range_to_timestamps(start_date, end_date);
+        let mut tstmt = conn
+            .prepare(
+                "SELECT TRIM(window_title) AS wt,
+                        SUM(MIN(end_ts, ?3) - MAX(start_ts, ?2)) AS sec,
+                        COUNT(*) AS cnt
+                 FROM sessions
+                 WHERE app_id = ?1 AND is_afk = 0 AND end_ts > ?2 AND start_ts < ?3
+                   AND TRIM(window_title) != ''
+                 GROUP BY wt
+                 ORDER BY sec DESC
+                 LIMIT 10",
+            )
+            .map_err(|e| e.to_string())?;
+        let raw_titles: Vec<(String, i64, i64)> = tstmt
+            .query_map(params![app_id, start_ts, end_ts], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let title_total: i64 = raw_titles.iter().map(|t| t.1).sum::<i64>().max(1);
+        let top_titles: Vec<TitleBreakdown> = raw_titles
+            .into_iter()
+            .filter(|t| t.1 > 0)
+            .map(|(title, seconds, session_count)| TitleBreakdown {
+                title,
+                seconds,
+                session_count,
+                percentage: (seconds as f64 / title_total as f64) * 100.0,
+            })
+            .collect();
+
         Ok(AppDetailResponse {
             app,
             recent_sessions,
             time_of_day,
             daily_history,
+            top_titles,
         })
+    }
+
+    // ==================== MANUAL SESSIONS & APP MANAGEMENT ====================
+
+    pub fn delete_session(&self, session_id: i64) -> Result<(), String> {
+        let conn = self.conn.lock();
+        conn.execute("DELETE FROM sessions WHERE id = ?1", params![session_id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_session_duration(&self, session_id: i64, new_duration_sec: i64) -> Result<(), String> {
+        let safe = new_duration_sec.max(1);
+        let conn = self.conn.lock();
+        conn.execute(
+            "UPDATE sessions SET duration_sec = ?1, end_ts = start_ts + ?1 WHERE id = ?2",
+            params![safe, session_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn add_manual_session(
+        &self,
+        app_id: i64,
+        window_title: &str,
+        start_ts: i64,
+        duration_sec: i64,
+    ) -> Result<i64, String> {
+        let safe_dur = duration_sec.max(60);
+        let end_ts = start_ts + safe_dur;
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT INTO sessions (app_id, window_title, sub_context, start_ts, end_ts, duration_sec, is_afk, is_fullscreen, is_background)
+             VALUES (?1, ?2, 'manual', ?3, ?4, ?5, 0, 0, 0)",
+            params![app_id, window_title.trim(), start_ts, end_ts, safe_dur],
+        )
+        .map_err(|e| e.to_string())?;
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "UPDATE apps SET last_seen_ts = MAX(last_seen_ts, ?1) WHERE id = ?2",
+            params![end_ts, app_id],
+        )
+        .ok();
+        Ok(id)
+    }
+
+    pub fn merge_apps(&self, source_app_id: i64, target_app_id: i64) -> Result<usize, String> {
+        if source_app_id == target_app_id {
+            return Err("Nie można scalić aplikacji samej ze sobą.".into());
+        }
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        let moved = tx
+            .execute(
+                "UPDATE sessions SET app_id = ?1 WHERE app_id = ?2",
+                params![target_app_id, source_app_id],
+            )
+            .map_err(|e| e.to_string())?;
+
+        if let Ok((src_first, src_last)) = tx.query_row(
+            "SELECT first_seen_ts, last_seen_ts FROM apps WHERE id = ?1",
+            params![source_app_id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        ) {
+            tx.execute(
+                "UPDATE apps SET first_seen_ts = MIN(first_seen_ts, ?1), last_seen_ts = MAX(last_seen_ts, ?2) WHERE id = ?3",
+                params![src_first, src_last, target_app_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        tx.execute("DELETE FROM apps WHERE id = ?1", params![source_app_id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(moved)
+    }
+
+    pub fn add_custom_app(
+        &self,
+        display_name: &str,
+        exe_name: &str,
+        category_id: i64,
+        source: &str,
+    ) -> Result<i64, String> {
+        let name = display_name.trim();
+        if name.is_empty() {
+            return Err("Nazwa aplikacji nie może być pusta.".into());
+        }
+        let exe_clean = if exe_name.trim().is_empty() {
+            format!(
+                "{}.exe",
+                name.to_lowercase()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect::<String>()
+            )
+        } else {
+            exe_name.trim().to_lowercase()
+        };
+        let app_key = format!("custom:{}:{}", source, exe_clean);
+        let now = chrono::Utc::now().timestamp();
+        let (app_id, _, _, _) = self.ensure_app(
+            &app_key,
+            name,
+            &exe_clean,
+            None,
+            source,
+            None,
+            None,
+            None,
+            category_id,
+            now,
+        )?;
+        Ok(app_id)
     }
 
     // ==================== KANBAN (TRELLO-STYLE) ====================
@@ -1699,9 +1979,9 @@ impl Database {
         }
 
         let card_sql = if include_archived {
-            "SELECT id, column_id, title, description, priority, labels_json, due_date, position, archived, created_ts, updated_ts FROM kanban_cards ORDER BY position ASC, id ASC"
+            "SELECT id, column_id, title, description, priority, labels_json, due_date, position, archived, tracked_seconds, created_ts, updated_ts FROM kanban_cards ORDER BY position ASC, id ASC"
         } else {
-            "SELECT id, column_id, title, description, priority, labels_json, due_date, position, archived, created_ts, updated_ts FROM kanban_cards WHERE archived = 0 ORDER BY position ASC, id ASC"
+            "SELECT id, column_id, title, description, priority, labels_json, due_date, position, archived, tracked_seconds, created_ts, updated_ts FROM kanban_cards WHERE archived = 0 ORDER BY position ASC, id ASC"
         };
         let mut card_stmt = conn.prepare(card_sql).map_err(|e| e.to_string())?;
         let card_rows = card_stmt
@@ -1719,8 +1999,9 @@ impl Database {
                     due_date: r.get(6)?,
                     position: r.get(7)?,
                     archived: r.get::<_, i64>(8)? != 0,
-                    created_ts: r.get(9)?,
-                    updated_ts: r.get(10)?,
+                    tracked_seconds: r.get::<_, i64>(9).unwrap_or(0),
+                    created_ts: r.get(10)?,
+                    updated_ts: r.get(11)?,
                     subtasks: Vec::new(),
                 })
             })
@@ -1812,10 +2093,41 @@ impl Database {
             due_date,
             position: next_pos,
             archived: false,
+            tracked_seconds: 0,
             created_ts: now,
             updated_ts: now,
             subtasks: Vec::new(),
         })
+    }
+
+    pub fn add_kanban_card_time(&self, card_id: i64, seconds: i64) -> Result<i64, String> {
+        let add = seconds.max(0);
+        let conn = self.conn.lock();
+        let now = chrono::Utc::now().timestamp();
+        conn.execute(
+            "UPDATE kanban_cards SET tracked_seconds = tracked_seconds + ?1, updated_ts = ?2 WHERE id = ?3",
+            params![add, now, card_id],
+        )
+        .map_err(|e| e.to_string())?;
+        let total: i64 = conn
+            .query_row(
+                "SELECT tracked_seconds FROM kanban_cards WHERE id = ?1",
+                params![card_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(add);
+        Ok(total)
+    }
+
+    pub fn archive_kanban_card(&self, card_id: i64, archived: bool) -> Result<(), String> {
+        let conn = self.conn.lock();
+        let now = chrono::Utc::now().timestamp();
+        conn.execute(
+            "UPDATE kanban_cards SET archived = ?1, updated_ts = ?2 WHERE id = ?3",
+            params![archived as i64, now, card_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1991,6 +2303,398 @@ impl Database {
             params![ts, id],
         )
         .ok();
+    }
+
+    // ==================== DAILY GOALS & LIMITS ====================
+
+    pub fn list_goals_with_progress(&self) -> Result<Vec<GoalItem>, String> {
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, target_type, target_key, label, goal_kind, minutes_per_day, enabled, notify_on_reach
+                 FROM goals
+                 ORDER BY id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+
+        let raw_goals: Vec<(i64, String, String, String, String, i64, bool, bool)> = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get::<_, i64>(6)? != 0,
+                    r.get::<_, i64>(7)? != 0,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
+        if raw_goals.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Load sessions for the last 60 days once to calculate today's progress + streaks
+        let today = Local::now().date_naive();
+        let start_date = today - Duration::days(59);
+        let (range_start_ts, range_end_ts) = date_range_to_timestamps(start_date, today);
+        let today_str = today.format("%Y-%m-%d").to_string();
+
+        let mut sstmt = conn
+            .prepare(
+                "SELECT s.start_ts, s.end_ts, c.group_type, c.slug, a.app_key
+                 FROM sessions s
+                 JOIN apps a ON a.id = s.app_id
+                 JOIN categories c ON c.id = a.category_id
+                 WHERE s.is_afk = 0 AND a.is_ignored = 0 AND s.end_ts > ?1 AND s.start_ts < ?2",
+            )
+            .map_err(|e| e.to_string())?;
+
+        // Map (target_type, target_key, day_str) -> seconds
+        let mut by_group: HashMap<(String, String), i64> = HashMap::new();
+        let mut by_cat: HashMap<(String, String), i64> = HashMap::new();
+        let mut by_app: HashMap<(String, String), i64> = HashMap::new();
+
+        let srows = sstmt
+            .query_map(params![range_start_ts, range_end_ts], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+
+        for row in srows {
+            let (st, en, gtype, cslug, akey) = row.map_err(|e| e.to_string())?;
+            let cs = st.max(range_start_ts);
+            let ce = en.min(range_end_ts);
+            if ce <= cs {
+                continue;
+            }
+            for (dstr, dsec) in split_interval_by_local_day(cs, ce) {
+                *by_group.entry((gtype.clone(), dstr.clone())).or_insert(0) += dsec;
+                *by_cat.entry((cslug.clone(), dstr.clone())).or_insert(0) += dsec;
+                *by_app.entry((akey.clone(), dstr)).or_insert(0) += dsec;
+            }
+        }
+
+        let lookup_day = |ttype: &str, tkey: &str, day: &str| -> i64 {
+            match ttype {
+                "group" => *by_group.get(&(tkey.to_string(), day.to_string())).unwrap_or(&0),
+                "category" => *by_cat.get(&(tkey.to_string(), day.to_string())).unwrap_or(&0),
+                "app" => *by_app.get(&(tkey.to_string(), day.to_string())).unwrap_or(&0),
+                _ => 0,
+            }
+        };
+
+        let mut out = Vec::with_capacity(raw_goals.len());
+        for (id, target_type, target_key, label, goal_kind, minutes_per_day, enabled, notify_on_reach) in raw_goals {
+            let target_sec = (minutes_per_day.max(1)) * 60;
+            let today_seconds = lookup_day(&target_type, &target_key, &today_str);
+            let progress_percent = ((today_seconds as f64 / target_sec as f64) * 100.0).min(999.0);
+
+            let is_met = |sec: i64| -> bool {
+                if goal_kind == "max_daily" {
+                    sec <= target_sec
+                } else {
+                    sec >= target_sec
+                }
+            };
+
+            let status = if goal_kind == "max_daily" {
+                if today_seconds > target_sec {
+                    "exceeded".to_string()
+                } else if progress_percent >= 80.0 {
+                    "warning".to_string()
+                } else {
+                    "on_track".to_string()
+                }
+            } else if today_seconds >= target_sec {
+                "achieved".to_string()
+            } else {
+                "on_track".to_string()
+            };
+
+            // Compute consecutive streak days (checking today if already met for min_daily, plus yesterday backwards)
+            let mut streak_days: i64 = 0;
+            let start_offset = if goal_kind == "min_daily" {
+                if is_met(today_seconds) {
+                    streak_days += 1;
+                }
+                1
+            } else {
+                // For max_daily, count today if still within limit and some activity exists today
+                if today_seconds <= target_sec {
+                    streak_days += 1;
+                }
+                1
+            };
+
+            for back in start_offset..60 {
+                let d = today - Duration::days(back);
+                let ds = d.format("%Y-%m-%d").to_string();
+                let sec = lookup_day(&target_type, &target_key, &ds);
+                if goal_kind == "min_daily" {
+                    if sec >= target_sec {
+                        streak_days += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    // For max_daily, only break streak if exceeded; stop if no data at all? Keep streak for days <= limit up to 30d with activity
+                    if sec <= target_sec && sec > 0 {
+                        streak_days += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            out.push(GoalItem {
+                id,
+                target_type,
+                target_key,
+                label,
+                goal_kind,
+                minutes_per_day,
+                enabled,
+                notify_on_reach,
+                today_seconds,
+                progress_percent,
+                streak_days,
+                status,
+            });
+        }
+
+        Ok(out)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_goal(
+        &self,
+        id: Option<i64>,
+        target_type: &str,
+        target_key: &str,
+        label: &str,
+        goal_kind: &str,
+        minutes_per_day: i64,
+        enabled: bool,
+        notify_on_reach: bool,
+    ) -> Result<i64, String> {
+        let conn = self.conn.lock();
+        let mins = minutes_per_day.clamp(5, 1440);
+        let safe_kind = if goal_kind == "max_daily" {
+            "max_daily"
+        } else {
+            "min_daily"
+        };
+        let safe_type = match target_type {
+            "category" | "app" => target_type,
+            _ => "group",
+        };
+        if let Some(gid) = id {
+            conn.execute(
+                "UPDATE goals SET target_type=?1, target_key=?2, label=?3, goal_kind=?4, minutes_per_day=?5, enabled=?6, notify_on_reach=?7 WHERE id=?8",
+                params![safe_type, target_key.trim(), label.trim(), safe_kind, mins, enabled as i64, notify_on_reach as i64, gid],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(gid)
+        } else {
+            conn.execute(
+                "INSERT INTO goals (target_type, target_key, label, goal_kind, minutes_per_day, enabled, notify_on_reach) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![safe_type, target_key.trim(), label.trim(), safe_kind, mins, enabled as i64, notify_on_reach as i64],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(conn.last_insert_rowid())
+        }
+    }
+
+    pub fn delete_goal(&self, id: i64) -> Result<(), String> {
+        let conn = self.conn.lock();
+        conn.execute("DELETE FROM goals WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    // ==================== AUTO-BACKUP & RESTORE ====================
+
+    pub fn resolve_backup_dir(settings: &AppSettings) -> PathBuf {
+        let custom = settings.auto_backup_dir.trim();
+        if !custom.is_empty() {
+            return PathBuf::from(custom);
+        }
+        dirs::document_dir()
+            .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")))
+            .join("PulseDesk Exports")
+            .join("AutoBackups")
+    }
+
+    pub fn run_auto_backup_if_due(&self, settings: &AppSettings) -> Option<String> {
+        if !settings.auto_backup_enabled {
+            return None;
+        }
+        let dir = Self::resolve_backup_dir(settings);
+        if std::fs::create_dir_all(&dir).is_err() {
+            return None;
+        }
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let filename = format!("pulsedesk_auto_{today}.db");
+        let dest = dir.join(&filename);
+        if dest.exists() {
+            return None;
+        }
+
+        let dest_str = dest.to_string_lossy().to_string();
+        {
+            let conn = self.conn.lock();
+            if conn.execute("VACUUM INTO ?1", params![&dest_str]).is_err() {
+                return None;
+            }
+        }
+
+        // Rotate old auto backups keeping `auto_backup_keep` newest
+        let keep = settings.auto_backup_keep.clamp(1, 90) as usize;
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            let mut auto_files: Vec<(i64, PathBuf)> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    let name = p.file_name()?.to_string_lossy().to_string();
+                    if name.starts_with("pulsedesk_auto_") && name.ends_with(".db") {
+                        let mtime = e
+                            .metadata()
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0);
+                        Some((mtime, p))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            auto_files.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, old_path) in auto_files.into_iter().skip(keep) {
+                let _ = std::fs::remove_file(old_path);
+            }
+        }
+
+        Some(dest_str)
+    }
+
+    pub fn create_manual_backup(&self, settings: &AppSettings) -> Result<String, String> {
+        let dir = Self::resolve_backup_dir(settings);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let stamp = Local::now().format("%Y%m%d_%H%M%S");
+        let out = dir.join(format!("pulsedesk_backup_{stamp}.db"));
+        let out_str = out.to_string_lossy().to_string();
+        let conn = self.conn.lock();
+        conn.execute("VACUUM INTO ?1", params![&out_str])
+            .map_err(|e| format!("Nie udało się utworzyć kopii bazy: {e}"))?;
+        Ok(out_str)
+    }
+
+    pub fn list_backups(&self, settings: &AppSettings) -> Result<Vec<BackupFileInfo>, String> {
+        let dir = Self::resolve_backup_dir(settings);
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut out: Vec<BackupFileInfo> = std::fs::read_dir(&dir)
+            .map_err(|e| format!("Nie udało się odczytać katalogu kopii: {e}"))?
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                let name = p.file_name()?.to_string_lossy().to_string();
+                if !name.ends_with(".db") {
+                    return None;
+                }
+                let meta = e.metadata().ok()?;
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                Some(BackupFileInfo {
+                    filename: name,
+                    path: p.to_string_lossy().to_string(),
+                    size_bytes: meta.len(),
+                    modified_ts: mtime,
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| b.modified_ts.cmp(&a.modified_ts));
+        Ok(out)
+    }
+
+    pub fn restore_backup(&self, backup_path: &str, settings: &AppSettings) -> Result<String, String> {
+        let src = PathBuf::from(backup_path);
+        if !src.exists() {
+            return Err("Wybrany plik kopii zapasowej nie istnieje.".into());
+        }
+        // Validate SQLite file before replacing active database
+        {
+            let check = Connection::open_with_flags(&src, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|e| format!("Plik nie jest poprawną bazą SQLite: {e}"))?;
+            let count: i64 = check
+                .query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))
+                .map_err(|e| format!("Kopia nie zawiera struktury PulseDesk: {e}"))?;
+            if count == 0 {
+                return Err("Kopia zapasowa ma pustą tabelę kategorii.".into());
+            }
+        }
+
+        // Create pre-restore safety snapshot
+        let backup_dir = Self::resolve_backup_dir(settings);
+        let _ = std::fs::create_dir_all(&backup_dir);
+        let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let safety_dest = backup_dir.join(format!("pre_restore_{stamp}.db"));
+
+        {
+            let mut conn_guard = self.conn.lock();
+            let _ = conn_guard.execute(
+                "VACUUM INTO ?1",
+                params![safety_dest.to_string_lossy().to_string()],
+            );
+            let _ = conn_guard.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+
+            // Temporarily swap to in-memory connection to release all Windows file locks on data.db
+            let mem = Connection::open_in_memory()
+                .map_err(|e| format!("Błąd tymczasowego połączenia: {e}"))?;
+            *conn_guard = mem;
+
+            let wal = PathBuf::from(format!("{}-wal", self.db_path.to_string_lossy()));
+            let shm = PathBuf::from(format!("{}-shm", self.db_path.to_string_lossy()));
+            let _ = std::fs::remove_file(&wal);
+            let _ = std::fs::remove_file(&shm);
+
+            std::fs::copy(&src, &self.db_path)
+                .map_err(|e| format!("Nie udało się skopiować kopii zapasowej: {e}"))?;
+
+            let reopened = Connection::open(&self.db_path)
+                .map_err(|e| format!("Nie udało się otworzyć przywróconej bazy: {e}"))?;
+            reopened
+                .execute_batch(
+                    "PRAGMA journal_mode = WAL;
+                     PRAGMA synchronous = NORMAL;
+                     PRAGMA foreign_keys = ON;
+                     PRAGMA busy_timeout = 5000;",
+                )
+                .map_err(|e| format!("Błąd PRAGMA po przywróceniu: {e}"))?;
+            *conn_guard = reopened;
+        }
+
+        self.migrate()?;
+        self.seed_defaults()?;
+        Ok(safety_dest.to_string_lossy().to_string())
     }
 
     // ==================== EXPORT / BACKUP ====================
@@ -2217,6 +2921,38 @@ mod tests {
         let cols2 = db.get_kanban_board(false).expect("kanban2");
         assert_eq!(cols2[1].cards.len(), 1);
         assert!(cols2[1].cards[0].subtasks[0].done);
+
+        // Kanban Focus Timer + Archive
+        let tracked = db.add_kanban_card_time(card.id, 1500).expect("track time");
+        assert_eq!(tracked, 1500);
+        db.archive_kanban_card(card.id, true).expect("archive");
+        let cols_active = db.get_kanban_board(false).expect("active board");
+        assert_eq!(cols_active[1].cards.len(), 0);
+        let cols_all = db.get_kanban_board(true).expect("archived board");
+        assert_eq!(cols_all[1].cards.len(), 1);
+        assert_eq!(cols_all[1].cards[0].tracked_seconds, 1500);
+
+        // Manual session + delete + merge apps
+        let manual_id = db
+            .add_manual_session(app_id, "Offline Sketching", now - 3600, 1800)
+            .expect("manual session");
+        db.update_session_duration(manual_id, 900).expect("trim");
+        db.delete_session(manual_id).expect("delete session");
+
+        let custom_app_id = db
+            .add_custom_app("Blender Duplicate", "blender_dup.exe", prod_id, "desktop")
+            .expect("custom app");
+        db.insert_session(custom_app_id, "dup.blend", None, now - 4000, now - 3500, false, false)
+            .expect("dup session");
+        let moved = db.merge_apps(custom_app_id, app_id).expect("merge apps");
+        assert_eq!(moved, 1);
+
+        // Goals + Focus Score
+        let goals = db.list_goals_with_progress().expect("goals");
+        assert!(goals.len() >= 2);
+        let ov2 = db.get_dashboard_overview(&today, &today).expect("overview2");
+        assert!(ov2.focus_score > 0);
+        assert!(ov2.productivity_seconds >= 1200);
 
         let _ = std::fs::remove_file(&tmp);
     }

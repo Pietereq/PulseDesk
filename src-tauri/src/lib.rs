@@ -262,6 +262,18 @@ pub fn run() {
                     .ok();
             }
 
+            // Daily automatic SQLite backup in background
+            {
+                let st_bak = app_state.clone();
+                std::thread::Builder::new()
+                    .name("pulsedesk-autobackup".into())
+                    .spawn(move || {
+                        let settings = st_bak.settings.read().clone();
+                        let _ = st_bak.db.run_auto_backup_if_due(&settings);
+                    })
+                    .ok();
+            }
+
             // Start background daemons
             start_windhawk_watcher(handle.clone(), app_state.clone());
             tracker::start_tracker_thread(handle.clone(), app_state.clone());
@@ -335,6 +347,18 @@ pub fn run() {
             commands::save_settings,
             commands::export_csv,
             commands::backup_sqlite,
+            commands::list_backups,
+            commands::restore_backup,
+            commands::delete_session,
+            commands::update_session_duration,
+            commands::add_manual_session,
+            commands::merge_apps,
+            commands::add_custom_app,
+            commands::add_kanban_card_time,
+            commands::archive_kanban_card,
+            commands::list_goals,
+            commands::upsert_goal,
+            commands::delete_goal,
             commands::get_database_path,
             commands::get_app_version,
             commands::check_for_updates,

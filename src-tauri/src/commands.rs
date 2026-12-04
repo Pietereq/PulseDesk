@@ -592,14 +592,144 @@ pub fn export_csv(
 
 #[tauri::command]
 pub fn backup_sqlite(state: State<'_, Arc<AppState>>) -> Result<String, String> {
-    let backups_dir = dirs::document_dir()
-        .unwrap_or_else(|| state.assets_dir.clone())
-        .join("PulseDesk Exports");
-    std::fs::create_dir_all(&backups_dir).map_err(|e| e.to_string())?;
-    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
-    let out = backups_dir.join(format!("pulsedesk_backup_{stamp}.db"));
-    std::fs::copy(state.db.db_path(), &out).map_err(|e| e.to_string())?;
-    Ok(out.to_string_lossy().to_string())
+    let settings = state.settings.read().clone();
+    state.db.create_manual_backup(&settings)
+}
+
+#[tauri::command]
+pub fn list_backups(state: State<'_, Arc<AppState>>) -> Result<Vec<BackupFileInfo>, String> {
+    let settings = state.settings.read().clone();
+    state.db.list_backups(&settings)
+}
+
+#[tauri::command]
+pub fn restore_backup(
+    state: State<'_, Arc<AppState>>,
+    backup_path: String,
+) -> Result<String, String> {
+    let settings = state.settings.read().clone();
+    let safety = state.db.restore_backup(&backup_path, &settings)?;
+    let today = state.db.get_today_total_seconds();
+    state.live_status.write().today_total_seconds = today;
+    state.mark_rules_changed();
+    Ok(safety)
+}
+
+// ==================== SESSIONS & APPS (v1.1.0) ====================
+
+#[tauri::command]
+pub fn delete_session(state: State<'_, Arc<AppState>>, session_id: i64) -> Result<(), String> {
+    state.db.delete_session(session_id)?;
+    let today = state.db.get_today_total_seconds();
+    state.live_status.write().today_total_seconds = today;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_session_duration(
+    state: State<'_, Arc<AppState>>,
+    session_id: i64,
+    new_duration_sec: i64,
+) -> Result<(), String> {
+    state.db.update_session_duration(session_id, new_duration_sec)?;
+    let today = state.db.get_today_total_seconds();
+    state.live_status.write().today_total_seconds = today;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn add_manual_session(
+    state: State<'_, Arc<AppState>>,
+    app_id: i64,
+    window_title: String,
+    start_ts: i64,
+    duration_sec: i64,
+) -> Result<i64, String> {
+    let id = state
+        .db
+        .add_manual_session(app_id, &window_title, start_ts, duration_sec)?;
+    let today = state.db.get_today_total_seconds();
+    state.live_status.write().today_total_seconds = today;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn merge_apps(
+    state: State<'_, Arc<AppState>>,
+    source_app_id: i64,
+    target_app_id: i64,
+) -> Result<usize, String> {
+    state.db.merge_apps(source_app_id, target_app_id)
+}
+
+#[tauri::command]
+pub fn add_custom_app(
+    state: State<'_, Arc<AppState>>,
+    display_name: String,
+    exe_name: String,
+    category_id: i64,
+    source: String,
+) -> Result<i64, String> {
+    state
+        .db
+        .add_custom_app(&display_name, &exe_name, category_id, &source)
+}
+
+// ==================== KANBAN TIMER & ARCHIVE (v1.1.0) ====================
+
+#[tauri::command]
+pub fn add_kanban_card_time(
+    state: State<'_, Arc<AppState>>,
+    card_id: i64,
+    seconds: i64,
+) -> Result<i64, String> {
+    state.db.add_kanban_card_time(card_id, seconds)
+}
+
+#[tauri::command]
+pub fn archive_kanban_card(
+    state: State<'_, Arc<AppState>>,
+    card_id: i64,
+    archived: bool,
+) -> Result<(), String> {
+    state.db.archive_kanban_card(card_id, archived)
+}
+
+// ==================== DAILY GOALS & LIMITS (v1.1.0) ====================
+
+#[tauri::command]
+pub fn list_goals(state: State<'_, Arc<AppState>>) -> Result<Vec<GoalItem>, String> {
+    state.db.list_goals_with_progress()
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn upsert_goal(
+    state: State<'_, Arc<AppState>>,
+    id: Option<i64>,
+    target_type: String,
+    target_key: String,
+    label: String,
+    goal_kind: String,
+    minutes_per_day: i64,
+    enabled: bool,
+    notify_on_reach: bool,
+) -> Result<i64, String> {
+    state.db.upsert_goal(
+        id,
+        &target_type,
+        &target_key,
+        &label,
+        &goal_kind,
+        minutes_per_day,
+        enabled,
+        notify_on_reach,
+    )
+}
+
+#[tauri::command]
+pub fn delete_goal(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
+    state.db.delete_goal(id)
 }
 
 #[tauri::command]

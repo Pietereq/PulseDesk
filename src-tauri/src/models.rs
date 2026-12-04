@@ -147,6 +147,47 @@ pub struct DashboardOverview {
     pub by_group: Vec<GroupBreakdown>,
     pub daily_series: Vec<DailyPoint>,
     pub top_apps: Vec<AppStatsRow>,
+    pub focus_score: u8,
+    pub productivity_seconds: i64,
+    pub previous_productivity_seconds: i64,
+    pub productivity_delta_percent: Option<f64>,
+    pub deep_work_blocks: i64,
+    pub insights: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TitleBreakdown {
+    pub title: String,
+    pub seconds: i64,
+    pub session_count: i64,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalItem {
+    pub id: i64,
+    pub target_type: String, // group | category | app
+    pub target_key: String,  // e.g. "productivity", "gaming", "entertainment"
+    pub label: String,
+    pub goal_kind: String, // min_daily | max_daily
+    pub minutes_per_day: i64,
+    pub enabled: bool,
+    pub notify_on_reach: bool,
+    pub today_seconds: i64,
+    pub progress_percent: f64,
+    pub streak_days: i64,
+    pub status: String, // achieved | on_track | warning | exceeded
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupFileInfo {
+    pub filename: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub modified_ts: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -206,6 +247,7 @@ pub struct AppDetailResponse {
     pub recent_sessions: Vec<SessionItem>,
     pub time_of_day: TimeOfDayAnalytics,
     pub daily_history: Vec<HeatmapDay>,
+    pub top_titles: Vec<TitleBreakdown>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,6 +272,7 @@ pub struct KanbanCard {
     pub due_date: Option<String>,
     pub position: i64,
     pub archived: bool,
+    pub tracked_seconds: i64,
     pub created_ts: i64,
     pub updated_ts: i64,
     pub subtasks: Vec<KanbanSubtask>,
@@ -280,6 +323,14 @@ fn default_density() -> String {
     "comfortable".to_string()
 }
 
+fn default_merge_gap() -> i64 {
+    25
+}
+
+fn default_backup_keep() -> u32 {
+    7
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -302,6 +353,14 @@ pub struct AppSettings {
     pub density: String,
     #[serde(default = "default_true")]
     pub track_preexisting_on_startup: bool,
+    #[serde(default = "default_merge_gap")]
+    pub merge_gap_sec: i64,
+    #[serde(default = "default_true")]
+    pub auto_backup_enabled: bool,
+    #[serde(default)]
+    pub auto_backup_dir: String,
+    #[serde(default = "default_backup_keep")]
+    pub auto_backup_keep: u32,
 }
 
 impl Default for AppSettings {
@@ -322,6 +381,10 @@ impl Default for AppSettings {
             theme: default_theme(),
             density: default_density(),
             track_preexisting_on_startup: true,
+            merge_gap_sec: default_merge_gap(),
+            auto_backup_enabled: true,
+            auto_backup_dir: String::new(),
+            auto_backup_keep: default_backup_keep(),
         }
     }
 }

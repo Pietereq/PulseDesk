@@ -16,13 +16,32 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Calendar, CheckSquare, Plus, Square, Tag, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
+  Calendar,
+  CheckSquare,
+  Play,
+  Plus,
+  Search,
+  Square,
+  Tag,
+  Timer,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { api } from '../lib/api';
+import { formatDuration } from '../lib/format';
 import type { KanbanCard, KanbanColumn } from '../types';
 
 interface Props {
   columns: KanbanColumn[];
+  showArchived: boolean;
+  onToggleShowArchived: (show: boolean) => void;
   onRefresh: () => Promise<void>;
+  activeFocusCardId: number | null;
+  onStartFocus: (card: KanbanCard) => void;
 }
 
 const PRIORITY_META: Record<string, { label: string; bg: string; text: string }> = {
@@ -36,10 +55,17 @@ const COL_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#a855f7', '#ec4899', '#06b
 
 interface SortableCardProps {
   card: KanbanCard;
+  isFocusing: boolean;
   onClick: () => void;
+  onStartFocus: (card: KanbanCard) => void;
 }
 
-const SortableCard: React.FC<SortableCardProps> = ({ card, onClick }) => {
+const SortableCard: React.FC<SortableCardProps> = ({
+  card,
+  isFocusing,
+  onClick,
+  onStartFocus,
+}) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: `card-${card.id}`,
     data: { type: 'card', card },
@@ -48,7 +74,8 @@ const SortableCard: React.FC<SortableCardProps> = ({ card, onClick }) => {
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.35 : 1,
+    opacity: isDragging ? 0.35 : card.archived ? 0.65 : 1,
+    borderColor: isFocusing ? 'var(--c1)' : undefined,
   };
 
   const prio = PRIORITY_META[card.priority] ?? PRIORITY_META.medium;
@@ -62,23 +89,49 @@ const SortableCard: React.FC<SortableCardProps> = ({ card, onClick }) => {
       {...attributes}
       {...listeners}
       onClick={onClick}
-      className="p-3 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-grab active:cursor-grabbing transition flex flex-col gap-2 select-none"
+      className="p-3 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-grab active:cursor-grabbing transition flex flex-col gap-2 select-none group"
     >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span
-          className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
-          style={{ background: prio.bg, color: prio.text }}
-        >
-          {prio.label}
-        </span>
-        {card.labels.map((lb) => (
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span
-            key={lb}
-            className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+            className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+            style={{ background: prio.bg, color: prio.text }}
           >
-            {lb}
+            {prio.label}
           </span>
-        ))}
+          {card.archived && (
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-muted)]">
+              Archiwum
+            </span>
+          )}
+          {card.labels.map((lb) => (
+            <span
+              key={lb}
+              className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+            >
+              {lb}
+            </span>
+          ))}
+        </div>
+
+        {!card.archived && (
+          <button
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onStartFocus(card);
+            }}
+            title="Uruchom Focus Timer / Pomodoro dla tego zadania"
+            className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+              isFocusing
+                ? 'accent-bg text-white'
+                : 'bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text)] opacity-80 group-hover:opacity-100'
+            }`}
+          >
+            <Play className="w-2.5 h-2.5" />
+            {isFocusing ? 'Aktywne' : 'Pracuj'}
+          </button>
+        )}
       </div>
 
       <div className="text-[13px] font-semibold text-[var(--text)] leading-snug">{card.title}</div>
@@ -89,16 +142,26 @@ const SortableCard: React.FC<SortableCardProps> = ({ card, onClick }) => {
         </p>
       )}
 
-      {(card.dueDate || totalSubs > 0) && (
+      {(card.dueDate || totalSubs > 0 || card.trackedSeconds > 0) && (
         <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-[var(--text-muted)] tabular-nums">
-          {card.dueDate ? (
-            <span className="inline-flex items-center gap-1">
-              <Calendar className="w-3 h-3" />
-              {card.dueDate}
-            </span>
-          ) : (
-            <span />
-          )}
+          <div className="flex items-center gap-2.5">
+            {card.dueDate && (
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="w-3 h-3" />
+                {card.dueDate}
+              </span>
+            )}
+            {card.trackedSeconds > 0 && (
+              <span
+                className="inline-flex items-center gap-1 font-semibold"
+                style={{ color: 'var(--c1)' }}
+                title="Zalogowany czas w trybie Focus Timer"
+              >
+                <Timer className="w-3 h-3" />
+                {formatDuration(card.trackedSeconds, true)}
+              </span>
+            )}
+          </div>
           {totalSubs > 0 && (
             <span
               className={`inline-flex items-center gap-1 font-semibold ${
@@ -126,16 +189,22 @@ const SortableCard: React.FC<SortableCardProps> = ({ card, onClick }) => {
 
 interface ColumnDropProps {
   column: KanbanColumn;
+  visibleCards: KanbanCard[];
+  activeFocusCardId: number | null;
   onQuickAdd: (colId: number, title: string) => Promise<void>;
-  onDeleteColumn: (colId: number) => Promise<void>;
+  onRequestDeleteColumn: (col: KanbanColumn) => void;
   onSelectCard: (card: KanbanCard) => void;
+  onStartFocus: (card: KanbanCard) => void;
 }
 
 const ColumnContainer: React.FC<ColumnDropProps> = ({
   column,
+  visibleCards,
+  activeFocusCardId,
   onQuickAdd,
-  onDeleteColumn,
+  onRequestDeleteColumn,
   onSelectCard,
+  onStartFocus,
 }) => {
   const { setNodeRef, isOver } = useDroppable({
     id: `col-${column.id}`,
@@ -154,7 +223,7 @@ const ColumnContainer: React.FC<ColumnDropProps> = ({
   return (
     <div
       ref={setNodeRef}
-      className="w-[316px] shrink-0 pd-card p-3.5 flex flex-col gap-3 max-h-[calc(100vh-190px)] transition"
+      className="w-[316px] shrink-0 pd-card p-3.5 flex flex-col gap-3 max-h-[calc(100vh-235px)] transition"
       style={isOver ? { borderColor: 'var(--c1)' } : undefined}
     >
       <div className="flex items-center justify-between gap-2 px-1">
@@ -167,12 +236,12 @@ const ColumnContainer: React.FC<ColumnDropProps> = ({
             {column.title}
           </h3>
           <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-muted)] tabular-nums">
-            {column.cards.length}
+            {visibleCards.length}
           </span>
         </div>
 
         <button
-          onClick={() => onDeleteColumn(column.id)}
+          onClick={() => onRequestDeleteColumn(column)}
           title="Usuń kolumnę"
           className="p-1 rounded-md text-[var(--text-muted)] hover:text-rose-500 hover:bg-[var(--surface-hover)] cursor-pointer"
         >
@@ -181,12 +250,18 @@ const ColumnContainer: React.FC<ColumnDropProps> = ({
       </div>
 
       <SortableContext
-        items={column.cards.map((c) => `card-${c.id}`)}
+        items={visibleCards.map((c) => `card-${c.id}`)}
         strategy={verticalListSortingStrategy}
       >
         <div className="flex flex-col gap-2 overflow-y-auto pr-0.5 min-h-[60px]">
-          {column.cards.map((card) => (
-            <SortableCard key={card.id} card={card} onClick={() => onSelectCard(card)} />
+          {visibleCards.map((card) => (
+            <SortableCard
+              key={card.id}
+              card={card}
+              isFocusing={activeFocusCardId === card.id}
+              onClick={() => onSelectCard(card)}
+              onStartFocus={onStartFocus}
+            />
           ))}
         </div>
       </SortableContext>
@@ -207,7 +282,7 @@ const ColumnContainer: React.FC<ColumnDropProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               onClick={handleSubmit}
-              className="px-3 py-1 rounded-md accent-bg text-xs font-semibold cursor-pointer"
+              className="px-3 py-1 rounded-md accent-bg text-white text-xs font-semibold cursor-pointer"
             >
               Dodaj
             </button>
@@ -232,12 +307,25 @@ const ColumnContainer: React.FC<ColumnDropProps> = ({
   );
 };
 
-export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
+export const KanbanPage: React.FC<Props> = ({
+  columns,
+  showArchived,
+  onToggleShowArchived,
+  onRefresh,
+  activeFocusCardId,
+  onStartFocus,
+}) => {
   const [activeCard, setActiveCard] = useState<KanbanCard | null>(null);
   const [editingCardId, setEditingCardId] = useState<number | null>(null);
+  const [confirmDeleteCol, setConfirmDeleteCol] = useState<KanbanColumn | null>(null);
   const [newColTitle, setNewColTitle] = useState('');
   const [newColColor, setNewColColor] = useState(COL_COLORS[0]);
   const [showAddCol, setShowAddCol] = useState(false);
+
+  // Search & Filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
+  const [labelFilter, setLabelFilter] = useState<string>('all');
 
   const editingCard = useMemo(() => {
     if (editingCardId === null) return null;
@@ -268,6 +356,21 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
   );
+
+  const filterCard = (card: KanbanCard) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (
+      q &&
+      !card.title.toLowerCase().includes(q) &&
+      !card.description.toLowerCase().includes(q) &&
+      !card.labels.some((l) => l.toLowerCase().includes(q))
+    ) {
+      return false;
+    }
+    if (priorityFilter !== 'all' && card.priority !== priorityFilter) return false;
+    if (labelFilter !== 'all' && !card.labels.includes(labelFilter)) return false;
+    return true;
+  };
 
   const handleDragStart = (event: DragStartEvent) => {
     const data = event.active.data.current;
@@ -331,8 +434,10 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
     await onRefresh();
   };
 
-  const handleDeleteColumn = async (colId: number) => {
-    await api.deleteKanbanColumn(colId);
+  const handleConfirmDeleteColumn = async () => {
+    if (!confirmDeleteCol) return;
+    await api.deleteKanbanColumn(confirmDeleteCol.id);
+    setConfirmDeleteCol(null);
     await onRefresh();
   };
 
@@ -345,10 +450,17 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
       priority: draftPriority,
       labels: draftLabels,
       dueDate: draftDue || null,
-      archived: false,
+      archived: editingCard.archived,
     });
     await onRefresh();
     setEditingCardId(null);
+  };
+
+  const handleToggleArchiveCard = async () => {
+    if (!editingCard) return;
+    await api.archiveKanbanCard(editingCard.id, !editingCard.archived);
+    setEditingCardId(null);
+    await onRefresh();
   };
 
   const handleDeleteCard = async () => {
@@ -371,16 +483,56 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
 
   return (
     <div className="flex flex-col gap-4 h-full">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h2 className="text-[15px] font-semibold text-[var(--text)]">Tablica Zadań (Kanban)</h2>
-          <p className="text-xs text-[var(--text-muted)]">
-            Przeciągaj karty między kolumnami — wszystko zapisywane lokalnie w SQLite
-          </p>
+      <div className="pd-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="pd-input flex items-center gap-2 px-3 py-1.5 rounded-lg">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Szukaj zadań..."
+              className="bg-transparent text-xs text-[var(--text)] placeholder-[var(--text-muted)] outline-none w-40"
+            />
+          </div>
+
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value as 'all' | 'high' | 'medium' | 'low')}
+            className="pd-input px-2.5 py-1.5 rounded-lg text-xs cursor-pointer"
+          >
+            <option value="all">Wszystkie priorytety</option>
+            <option value="high">Wysoki</option>
+            <option value="medium">Średni</option>
+            <option value="low">Niski</option>
+          </select>
+
+          <select
+            value={labelFilter}
+            onChange={(e) => setLabelFilter(e.target.value)}
+            className="pd-input px-2.5 py-1.5 rounded-lg text-xs cursor-pointer"
+          >
+            <option value="all">Wszystkie etykiety</option>
+            {LABEL_PRESETS.map((lb) => (
+              <option key={lb} value={lb}>
+                {lb}
+              </option>
+            ))}
+          </select>
+
+          <label className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none px-2.5 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => onToggleShowArchived(e.target.checked)}
+              className="accent-[var(--c1)]"
+            />
+            Pokaż archiwum
+          </label>
         </div>
+
         <button
           onClick={() => setShowAddCol(true)}
-          className="px-3.5 py-2 rounded-lg accent-bg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          className="px-3.5 py-1.5 rounded-lg accent-bg text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Nowa kolumna
@@ -398,9 +550,12 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
             <ColumnContainer
               key={col.id}
               column={col}
+              visibleCards={col.cards.filter(filterCard)}
+              activeFocusCardId={activeFocusCardId}
               onQuickAdd={handleQuickAdd}
-              onDeleteColumn={handleDeleteColumn}
+              onRequestDeleteColumn={(c) => setConfirmDeleteCol(c)}
               onSelectCard={openCardEditor}
+              onStartFocus={onStartFocus}
             />
           ))}
 
@@ -429,7 +584,7 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleCreateColumn}
-                  className="px-3 py-1.5 rounded-lg accent-bg text-xs font-semibold cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg accent-bg text-white text-xs font-semibold cursor-pointer"
                 >
                   Utwórz
                 </button>
@@ -456,6 +611,51 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
         </DragOverlay>
       </DndContext>
 
+      {/* Column Delete Confirmation Modal */}
+      {confirmDeleteCol && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setConfirmDeleteCol(null)}
+        >
+          <div
+            className="w-full max-w-md pd-card p-5 flex flex-col gap-4 shadow-2xl border border-rose-500/40"
+            style={{ background: 'var(--modal-bg)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-rose-500/15 text-rose-500 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-[15px] font-bold text-[var(--text)]">
+                  Usunąć kolumnę „{confirmDeleteCol.title}”?
+                </h3>
+                <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+                  {confirmDeleteCol.cards.length > 0
+                    ? `Ta kolumna zawiera ${confirmDeleteCol.cards.length} kart(y). Usunięcie kolumny trwale usunie wszystkie zadania w środku (wraz z podzadaniami i zalogowanym czasem).`
+                    : 'Ta kolumna jest pusta i zostanie trwale usunięta.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                onClick={() => setConfirmDeleteCol(null)}
+                className="pd-btn px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+              >
+                Anuluj
+              </button>
+              <button
+                onClick={handleConfirmDeleteColumn}
+                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Tak, usuń kolumnę
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Card Editor Modal */}
       {editingCard && (
         <div
           className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
@@ -479,6 +679,18 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {editingCard.trackedSeconds > 0 && (
+              <div className="px-3 py-2 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-xs flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text)]">
+                  <Timer className="w-3.5 h-3.5" style={{ color: 'var(--c1)' }} />
+                  Zalogowany czas pracy nad tym zadaniem:
+                </span>
+                <strong className="tabular-nums text-[var(--text)]">
+                  {formatDuration(editingCard.trackedSeconds)}
+                </strong>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -605,17 +817,35 @@ export const KanbanPage: React.FC<Props> = ({ columns, onRefresh }) => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
-              <button
-                onClick={handleDeleteCard}
-                className="px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-500 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Usuń kartę
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleDeleteCard}
+                  className="px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-500 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Usuń
+                </button>
+                <button
+                  onClick={handleToggleArchiveCard}
+                  className="pd-btn px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  {editingCard.archived ? (
+                    <>
+                      <ArchiveRestore className="w-3.5 h-3.5" />
+                      Przywróć z archiwum
+                    </>
+                  ) : (
+                    <>
+                      <Archive className="w-3.5 h-3.5" />
+                      Archiwizuj
+                    </>
+                  )}
+                </button>
+              </div>
               <button
                 onClick={handleSaveCard}
-                className="px-5 py-2 rounded-lg accent-bg text-xs font-semibold cursor-pointer"
+                className="px-5 py-2 rounded-lg accent-bg text-white text-xs font-semibold cursor-pointer"
               >
                 Zapisz zmiany
               </button>

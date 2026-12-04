@@ -6,18 +6,11 @@ use crate::state::AppState;
 
 pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
     let settings = state.settings.read().clone();
-    if !settings.wellness_enabled {
-        return;
-    }
-
     let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
     let now_ts = chrono::Utc::now().timestamp();
-    let rules = match state.db.list_reminders() {
-        Ok(r) => r,
-        Err(_) => return,
-    };
 
     let mut trigger_payload: Option<WellnessPillPayload> = None;
+    let mut should_check_goals = false;
 
     {
         let mut rt = state.wellness.lock();
@@ -29,37 +22,46 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
             return;
         }
 
-        for r in rules {
-            if !r.enabled {
-                continue;
-            }
-            if let Some(&snooze_ts) = rt.snooze_until.get(&r.id) {
-                if now_ts < snooze_ts {
-                    continue;
-                }
-            }
+        rt.goal_check_counter = rt.goal_check_counter.wrapping_add(1);
+        if rt.goal_check_counter % 30 == 1 {
+            should_check_goals = true;
+        }
 
-            let sec = rt.active_seconds_map.entry(r.id).or_insert(0);
-            *sec += 1;
+        if settings.wellness_enabled {
+            if let Ok(rules) = state.db.list_reminders() {
+                for r in rules {
+                    if !r.enabled {
+                        continue;
+                    }
+                    if let Some(&snooze_ts) = rt.snooze_until.get(&r.id) {
+                        if now_ts < snooze_ts {
+                            continue;
+                        }
+                    }
 
-            let threshold_sec = (r.interval_min.max(1)) * 60;
-            if *sec >= threshold_sec {
-                if settings.wellness_dnd_fullscreen && is_fullscreen {
-                    // Defer until user exits fullscreen
-                    continue;
+                    let sec = rt.active_seconds_map.entry(r.id).or_insert(0);
+                    *sec += 1;
+
+                    let threshold_sec = (r.interval_min.max(1)) * 60;
+                    if *sec >= threshold_sec {
+                        if settings.wellness_dnd_fullscreen && is_fullscreen {
+                            // Defer until user exits fullscreen
+                            continue;
+                        }
+                        let mins = *sec / 60;
+                        *sec = 0;
+                        let payload = WellnessPillPayload {
+                            reminder_id: r.id,
+                            title: r.title,
+                            message: r.message,
+                            icon: r.icon,
+                            active_minutes: mins,
+                        };
+                        rt.current_pill = Some(payload.clone());
+                        trigger_payload = Some(payload);
+                        break;
+                    }
                 }
-                let mins = *sec / 60;
-                *sec = 0;
-                let payload = WellnessPillPayload {
-                    reminder_id: r.id,
-                    title: r.title,
-                    message: r.message,
-                    icon: r.icon,
-                    active_minutes: mins,
-                };
-                rt.current_pill = Some(payload.clone());
-                trigger_payload = Some(payload);
-                break;
             }
         }
     }
@@ -67,6 +69,47 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
     if let Some(payload) = trigger_payload {
         state.db.mark_reminder_triggered(payload.reminder_id, now_ts);
         show_pill_window(app, &payload);
+        return;
+    }
+
+    // Check daily max_daily limits with notify_on_reach every ~30s
+    if should_check_goals && !(settings.wellness_dnd_fullscreen && is_fullscreen) {
+        if let Ok(goals) = state.db.list_goals_with_progress() {
+            let mut goal_payload: Option<WellnessPillPayload> = None;
+            {
+                let mut rt = state.wellness.lock();
+                if rt.current_pill.is_none() && rt.muted_today_date.as_deref() != Some(&today_str) {
+                    for g in goals {
+                        if !g.enabled || !g.notify_on_reach || g.goal_kind != "max_daily" {
+                            continue;
+                        }
+                        if g.status != "exceeded" {
+                            continue;
+                        }
+                        if rt.notified_goals_today.get(&g.id).map(|s| s.as_str()) == Some(&today_str) {
+                            continue;
+                        }
+                        rt.notified_goals_today.insert(g.id, today_str.clone());
+                        let payload = WellnessPillPayload {
+                            reminder_id: -g.id,
+                            title: format!("Przekroczono limit: {}", g.label),
+                            message: format!(
+                                "Dzisiejszy limit ({} min) został osiągnięty — czas na krótką przerwę lub zmianę aktywności.",
+                                g.minutes_per_day
+                            ),
+                            icon: "activity".into(),
+                            active_minutes: g.today_seconds / 60,
+                        };
+                        rt.current_pill = Some(payload.clone());
+                        goal_payload = Some(payload);
+                        break;
+                    }
+                }
+            }
+            if let Some(payload) = goal_payload {
+                show_pill_window(app, &payload);
+            }
+        }
     }
 }
 

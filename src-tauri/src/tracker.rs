@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::Ordering;
@@ -51,6 +52,36 @@ struct ActiveSession {
     start_ts: i64,
     last_flushed_ts: i64,
     is_fullscreen: bool,
+}
+
+struct ClosedSession {
+    session_id: i64,
+    app_id: i64,
+    display_name: String,
+    category_name: String,
+    category_color: String,
+    source: String,
+    start_ts: i64,
+    closed_ts: i64,
+}
+
+fn format_tray_dur(sec: i64) -> String {
+    let s = sec.max(0);
+    let h = s / 3600;
+    let m = (s % 3600) / 60;
+    if h > 0 {
+        format!("{h}g {m}m")
+    } else if m > 0 {
+        format!("{m}m")
+    } else {
+        format!("{s}s")
+    }
+}
+
+fn update_tray_tooltip(app: &AppHandle, text: &str) {
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let _ = tray.set_tooltip(Some(text));
+    }
 }
 
 fn get_idle_seconds() -> u32 {
@@ -196,10 +227,48 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
 
             let mut rules = state.db.list_rules().unwrap_or_default();
             let mut active: Option<ActiveSession> = None;
+            let mut recent_closed: HashMap<String, ClosedSession> = HashMap::new();
             let mut gamepad_packets = [0u32; 4];
             let mut last_gamepad_ts: i64 = 0;
             let mut tick_count: u64 = 0;
             let mut cached_today_base: i64 = state.db.get_today_total_seconds();
+            let mut last_tray_text = String::new();
+
+            // Helper closure to close/finalize an active session with <2s flicker drop & merge cache
+            let finalize_session = |sess: ActiveSession,
+                                    now_ts: i64,
+                                    keep_for_merge: bool,
+                                    recent_closed: &mut HashMap<String, ClosedSession>,
+                                    db: &crate::db::Database| {
+                let dur = now_ts - sess.start_ts;
+                if dur < 2 {
+                    // Drop accidental <2s Alt+Tab flicker
+                    let _ = db.delete_session(sess.session_id);
+                } else {
+                    let _ = db.update_session_end(
+                        sess.session_id,
+                        sess.app_id,
+                        now_ts,
+                        &sess.window_title,
+                        sess.is_fullscreen,
+                    );
+                    if keep_for_merge {
+                        recent_closed.insert(
+                            sess.app_key,
+                            ClosedSession {
+                                session_id: sess.session_id,
+                                app_id: sess.app_id,
+                                display_name: sess.display_name,
+                                category_name: sess.category_name,
+                                category_color: sess.category_color,
+                                source: sess.source,
+                                start_ts: sess.start_ts,
+                                closed_ts: now_ts,
+                            },
+                        );
+                    }
+                }
+            };
 
             loop {
                 std::thread::sleep(Duration::from_secs(1));
@@ -218,6 +287,10 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
 
                 let now_ts = chrono::Utc::now().timestamp();
                 let settings = state.settings.read().clone();
+                let merge_gap = settings.merge_gap_sec.clamp(0, 300);
+
+                // Evict stale closed sessions beyond merge_gap
+                recent_closed.retain(|_, c| now_ts - c.closed_ts <= merge_gap.max(1));
 
                 // Periodic baseline refresh for accurate midnight rollover
                 if tick_count % 30 == 0 {
@@ -227,21 +300,24 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                 // Handle manual pause
                 if state.is_paused() {
                     if let Some(sess) = active.take() {
-                        let _ = state.db.update_session_end(
-                            sess.session_id,
-                            sess.app_id,
-                            now_ts,
-                            &sess.window_title,
-                            sess.is_fullscreen,
-                        );
+                        finalize_session(sess, now_ts, false, &mut recent_closed, &state.db);
                         cached_today_base = state.db.get_today_total_seconds();
                     }
+                    recent_closed.clear();
                     {
                         let mut ls = state.live_status.write();
                         ls.tracking_paused = true;
                         ls.is_afk = false;
                         ls.current_session_seconds = 0;
                         ls.today_total_seconds = cached_today_base;
+                    }
+                    let tip = format!(
+                        "PulseDesk • Wstrzymane • Dzisiaj: {}",
+                        format_tray_dur(cached_today_base)
+                    );
+                    if tip != last_tray_text {
+                        update_tray_tooltip(&app, &tip);
+                        last_tray_text = tip;
                     }
                     continue;
                 }
@@ -274,15 +350,10 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
 
                 if is_afk || locked_or_shell {
                     if let Some(sess) = active.take() {
-                        let _ = state.db.update_session_end(
-                            sess.session_id,
-                            sess.app_id,
-                            now_ts,
-                            &sess.window_title,
-                            sess.is_fullscreen,
-                        );
+                        finalize_session(sess, now_ts, false, &mut recent_closed, &state.db);
                         cached_today_base = state.db.get_today_total_seconds();
                     }
+                    recent_closed.clear();
                     {
                         let mut ls = state.live_status.write();
                         ls.tracking_paused = false;
@@ -290,6 +361,14 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                         ls.is_fullscreen = is_fullscreen;
                         ls.current_session_seconds = 0;
                         ls.today_total_seconds = cached_today_base;
+                    }
+                    let tip = format!(
+                        "PulseDesk • AFK • Dzisiaj: {}",
+                        format_tray_dur(cached_today_base)
+                    );
+                    if tip != last_tray_text {
+                        update_tray_tooltip(&app, &tip);
+                        last_tray_text = tip;
                     }
                     continue;
                 }
@@ -312,13 +391,7 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                     .is_app_key_ignored(&classified.app_key, &classified.exe_name)
                 {
                     if let Some(prev) = active.take() {
-                        let _ = state.db.update_session_end(
-                            prev.session_id,
-                            prev.app_id,
-                            now_ts,
-                            &prev.window_title,
-                            prev.is_fullscreen,
-                        );
+                        finalize_session(prev, now_ts, true, &mut recent_closed, &state.db);
                         cached_today_base = state.db.get_today_total_seconds();
                     }
                     let mut ls = state.live_status.write();
@@ -333,6 +406,8 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                     .as_ref()
                     .map(|s| s.app_key == classified.app_key)
                     .unwrap_or(false);
+
+                let mut app_switched = false;
 
                 if same_app {
                     if let Some(ref mut sess) = active {
@@ -350,69 +425,97 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                         }
                     }
                 } else {
-                    // Close previous session
+                    app_switched = true;
+                    // Close previous session (keeping in recent_closed for Alt+Tab merge smoothing)
                     if let Some(prev) = active.take() {
-                        let _ = state.db.update_session_end(
-                            prev.session_id,
-                            prev.app_id,
-                            now_ts,
-                            &prev.window_title,
-                            prev.is_fullscreen,
-                        );
+                        finalize_session(prev, now_ts, merge_gap > 0, &mut recent_closed, &state.db);
                         cached_today_base = state.db.get_today_total_seconds();
                     }
 
-                    // Extract exe icon if not cached
-                    let icon_file = fg.exe_path.as_deref().and_then(|p| {
-                        icons::extract_exe_icon(p, &fg.exe_name.to_lowercase(), &state.assets_dir)
-                    });
+                    // Check if we can smoothly resume a recently-closed session for this app_key
+                    let resumed = if merge_gap > 0 {
+                        recent_closed.remove(&classified.app_key).filter(|c| now_ts - c.closed_ts <= merge_gap)
+                    } else {
+                        None
+                    };
 
-                    if let Ok((app_id, _cat_id, resolved_name, cat_meta)) = state.db.ensure_app(
-                        &classified.app_key,
-                        &classified.display_name,
-                        &classified.exe_name,
-                        fg.exe_path.as_deref(),
-                        &classified.source,
-                        classified.external_id.as_deref(),
-                        icon_file.as_deref(),
-                        classified.cover_file.as_deref(),
-                        classified.category_id,
-                        now_ts,
-                    ) {
-                        let (cat_name, cat_color) = cat_meta
-                            .split_once('|')
-                            .map(|(a, b)| (a.to_string(), b.to_string()))
-                            .unwrap_or_else(|| ("Inne".into(), "#64748b".into()));
-
-                        if let Ok(session_id) = state.db.insert_session(
-                            app_id,
-                            &fg.window_title,
-                            classified.sub_context.as_deref(),
+                    if let Some(prev_closed) = resumed {
+                        let _ = state.db.update_session_end(
+                            prev_closed.session_id,
+                            prev_closed.app_id,
                             now_ts,
-                            now_ts + 1,
-                            false,
+                            &fg.window_title,
                             fg.is_fullscreen,
+                        );
+                        active = Some(ActiveSession {
+                            session_id: prev_closed.session_id,
+                            app_id: prev_closed.app_id,
+                            app_key: classified.app_key,
+                            display_name: prev_closed.display_name,
+                            category_name: prev_closed.category_name,
+                            category_color: prev_closed.category_color,
+                            source: prev_closed.source,
+                            window_title: fg.window_title,
+                            start_ts: prev_closed.start_ts,
+                            last_flushed_ts: now_ts,
+                            is_fullscreen: fg.is_fullscreen,
+                        });
+                    } else {
+                        // Extract exe icon if not cached
+                        let icon_file = fg.exe_path.as_deref().and_then(|p| {
+                            icons::extract_exe_icon(p, &fg.exe_name.to_lowercase(), &state.assets_dir)
+                        });
+
+                        if let Ok((app_id, _cat_id, resolved_name, cat_meta)) = state.db.ensure_app(
+                            &classified.app_key,
+                            &classified.display_name,
+                            &classified.exe_name,
+                            fg.exe_path.as_deref(),
+                            &classified.source,
+                            classified.external_id.as_deref(),
+                            icon_file.as_deref(),
+                            classified.cover_file.as_deref(),
+                            classified.category_id,
+                            now_ts,
                         ) {
-                            active = Some(ActiveSession {
-                                session_id,
+                            let (cat_name, cat_color) = cat_meta
+                                .split_once('|')
+                                .map(|(a, b)| (a.to_string(), b.to_string()))
+                                .unwrap_or_else(|| ("Inne".into(), "#64748b".into()));
+
+                            if let Ok(session_id) = state.db.insert_session(
                                 app_id,
-                                app_key: classified.app_key,
-                                display_name: resolved_name,
-                                category_name: cat_name,
-                                category_color: cat_color,
-                                source: classified.source,
-                                window_title: fg.window_title,
-                                start_ts: now_ts,
-                                last_flushed_ts: now_ts,
-                                is_fullscreen: fg.is_fullscreen,
-                            });
+                                &fg.window_title,
+                                classified.sub_context.as_deref(),
+                                now_ts,
+                                now_ts + 1,
+                                false,
+                                fg.is_fullscreen,
+                            ) {
+                                active = Some(ActiveSession {
+                                    session_id,
+                                    app_id,
+                                    app_key: classified.app_key,
+                                    display_name: resolved_name,
+                                    category_name: cat_name,
+                                    category_color: cat_color,
+                                    source: classified.source,
+                                    window_title: fg.window_title,
+                                    start_ts: now_ts,
+                                    last_flushed_ts: now_ts,
+                                    is_fullscreen: fg.is_fullscreen,
+                                });
+                            }
                         }
                     }
                 }
 
-                // Update live status snapshot
+                // Update live status snapshot & System Tray tooltip
                 if let Some(ref sess) = active {
                     let unsaved_delta = (now_ts - sess.last_flushed_ts).max(0);
+                    let sess_sec = (now_ts - sess.start_ts).max(1);
+                    let today_sec = cached_today_base + unsaved_delta;
+
                     let mut ls = state.live_status.write();
                     ls.tracking_paused = false;
                     ls.is_afk = false;
@@ -422,11 +525,24 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                     ls.current_category_color = Some(sess.category_color.clone());
                     ls.current_source = Some(sess.source.clone());
                     ls.current_window_title = Some(sess.window_title.clone());
-                    ls.current_session_seconds = (now_ts - sess.start_ts).max(1);
-                    ls.today_total_seconds = cached_today_base + unsaved_delta;
+                    ls.current_session_seconds = sess_sec;
+                    ls.today_total_seconds = today_sec;
 
                     if tick_count % 2 == 0 {
                         let _ = app.emit("tracker:live-status", ls.clone());
+                    }
+
+                    if app_switched || tick_count % 10 == 0 {
+                        let tip = format!(
+                            "PulseDesk • Dzisiaj: {} • Aktywne: {} ({})",
+                            format_tray_dur(today_sec),
+                            sess.display_name,
+                            format_tray_dur(sess_sec)
+                        );
+                        if tip != last_tray_text {
+                            update_tray_tooltip(&app, &tip);
+                            last_tray_text = tip;
+                        }
                     }
                 }
 

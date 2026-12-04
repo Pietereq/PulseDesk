@@ -130,6 +130,41 @@ export interface DashboardOverview {
   byGroup: GroupBreakdown[];
   dailySeries: DailyPoint[];
   topApps: AppStatsRow[];
+  focusScore: number;
+  productivitySeconds: number;
+  previousProductivitySeconds: number;
+  productivityDeltaPercent: number | null;
+  deepWorkBlocks: number;
+  insights: string[];
+}
+
+export interface TitleBreakdown {
+  title: string;
+  seconds: number;
+  sessionCount: number;
+  percentage: number;
+}
+
+export interface GoalItem {
+  id: number;
+  targetType: 'group' | 'category' | 'app' | string;
+  targetKey: string;
+  label: string;
+  goalKind: 'min_daily' | 'max_daily' | string;
+  minutesPerDay: number;
+  enabled: boolean;
+  notifyOnReach: boolean;
+  todaySeconds: number;
+  progressPercent: number;
+  streakDays: number;
+  status: 'achieved' | 'on_track' | 'warning' | 'exceeded' | string;
+}
+
+export interface BackupFileInfo {
+  filename: string;
+  path: string;
+  sizeBytes: number;
+  modifiedTs: number;
 }
 
 export interface HeatmapDay {
@@ -177,6 +212,7 @@ export interface AppDetailResponse {
   recentSessions: SessionItem[];
   timeOfDay: TimeOfDayAnalytics;
   dailyHistory: HeatmapDay[];
+  topTitles: TitleBreakdown[];
 }
 
 export interface KanbanSubtask {
@@ -197,6 +233,7 @@ export interface KanbanCard {
   dueDate: string | null;
   position: number;
   archived: boolean;
+  trackedSeconds: number;
   createdTs: number;
   updatedTs: number;
   subtasks: KanbanSubtask[];
@@ -245,6 +282,10 @@ export interface AppSettings {
   theme: ThemeId;
   density: 'comfortable' | 'compact' | string;
   trackPreexistingOnStartup: boolean;
+  mergeGapSec: number;
+  autoBackupEnabled: boolean;
+  autoBackupDir: string;
+  autoBackupKeep: number;
 }
 
 export type ThemeId = 'obsidian' | 'oled' | 'graphite' | 'nord' | 'paper' | 'island';

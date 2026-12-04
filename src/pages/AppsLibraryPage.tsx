@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { EyeOff, RefreshCw, Search } from 'lucide-react';
+import { EyeOff, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { api } from '../lib/api';
 import type { AppStatsRow, Category, GameScanResult } from '../types';
 import { formatDuration, sourceBadgeMeta } from '../lib/format';
 import { AppAvatar } from '../components/AppAvatar';
@@ -12,6 +13,7 @@ interface Props {
   onSelectApp: (appId: number) => void;
   onChangeCategory: (appId: number, categoryId: number) => void;
   onIgnoreApp: (appId: number, displayName: string) => Promise<void>;
+  onDataChanged: () => Promise<void>;
 }
 
 const GROUP_TABS = [
@@ -39,13 +41,29 @@ export const AppsLibraryPage: React.FC<Props> = ({
   onSelectApp,
   onChangeCategory,
   onIgnoreApp,
+  onDataChanged,
 }) => {
   const [group, setGroup] = useState('all');
   const [source, setSource] = useState('all');
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'range' | 'allTime' | 'sessions'>('range');
+  const [hideUnused, setHideUnused] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState<string | null>(null);
+
+  // Add custom game/activity modal
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customExe, setCustomExe] = useState('');
+  const [customCatId, setCustomCatId] = useState<number>(categories[0]?.id ?? 1);
+  const [customSource, setCustomSource] = useState('desktop');
+  const [savingCustom, setSavingCustom] = useState(false);
+
+  const handleGroupChange = (nextGroup: string) => {
+    setGroup(nextGroup);
+    // In "Gry" show all discovered installed games even with 0s; in "Wszystkie" hide 0s clutter by default
+    setHideUnused(nextGroup !== 'gaming');
+  };
 
   const handleScan = async () => {
     setScanning(true);
@@ -64,11 +82,43 @@ export const AppsLibraryPage: React.FC<Props> = ({
     }
   };
 
+  const handleAddCustom = async () => {
+    if (!customName.trim() || savingCustom) return;
+    setSavingCustom(true);
+    try {
+      await api.addCustomApp({
+        displayName: customName.trim(),
+        exeName: customExe.trim(),
+        categoryId: customCatId || categories[0]?.id || 1,
+        source: customSource,
+      });
+      setCustomName('');
+      setCustomExe('');
+      setCustomOpen(false);
+      setHideUnused(false);
+      await onDataChanged();
+    } finally {
+      setSavingCustom(false);
+    }
+  };
+
+  const unusedCount = useMemo(
+    () =>
+      apps.filter(
+        (a) =>
+          (group === 'all' ? true : a.groupType === group) &&
+          (source === 'all' ? true : a.source === source) &&
+          a.allTimeSeconds === 0
+      ).length,
+    [apps, group, source]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return apps
       .filter((a) => (group === 'all' ? true : a.groupType === group))
       .filter((a) => (source === 'all' ? true : a.source === source))
+      .filter((a) => (hideUnused ? a.allTimeSeconds > 0 : true))
       .filter(
         (a) =>
           !q ||
@@ -85,7 +135,7 @@ export const AppsLibraryPage: React.FC<Props> = ({
           a.displayName.localeCompare(b.displayName)
         );
       });
-  }, [apps, group, source, query, sortBy]);
+  }, [apps, group, source, query, sortBy, hideUnused]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -95,7 +145,7 @@ export const AppsLibraryPage: React.FC<Props> = ({
             {GROUP_TABS.map((t) => (
               <button
                 key={t.id}
-                onClick={() => setGroup(t.id)}
+                onClick={() => handleGroupChange(t.id)}
                 className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
                   group === t.id
                     ? 'accent-pill font-semibold'
@@ -107,14 +157,26 @@ export const AppsLibraryPage: React.FC<Props> = ({
             ))}
           </div>
 
-          <button
-            onClick={handleScan}
-            disabled={scanning}
-            className="pd-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
-            {scanning ? 'Skanowanie...' : `Skanuj gry (${discoveredGamesCount} wykrytych)`}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => {
+                if (!customCatId && categories[0]) setCustomCatId(categories[0].id);
+                setCustomOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-lg accent-bg text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Dodaj własną
+            </button>
+            <button
+              onClick={handleScan}
+              disabled={scanning}
+              className="pd-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+              {scanning ? 'Skanowanie...' : `Skanuj gry (${discoveredGamesCount} wykrytych)`}
+            </button>
+          </div>
         </div>
 
         {scanMsg && (
@@ -140,14 +202,24 @@ export const AppsLibraryPage: React.FC<Props> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] cursor-pointer select-none px-2.5 py-1.5 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border-subtle)]">
+              <input
+                type="checkbox"
+                checked={hideUnused}
+                onChange={(e) => setHideUnused(e.target.checked)}
+                className="accent-[var(--c1)]"
+              />
+              Ukryj nieużywane (0s){unusedCount > 0 ? ` (${unusedCount})` : ''}
+            </label>
+
             <div className="pd-input flex items-center gap-2 px-3 py-1.5 rounded-lg">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Szukaj gry lub aplikacji..."
-                className="bg-transparent text-xs text-[var(--text)] placeholder-[var(--text-muted)] outline-none w-44"
+                className="bg-transparent text-xs text-[var(--text)] placeholder-[var(--text-muted)] outline-none w-40"
               />
             </div>
 
@@ -166,7 +238,10 @@ export const AppsLibraryPage: React.FC<Props> = ({
 
       {filtered.length === 0 ? (
         <div className="pd-card p-12 text-center text-sm text-[var(--text-muted)]">
-          Brak pasujących aplikacji lub gier. Kliknij „Skanuj gry”, aby zaimportować zainstalowane gry ze Steam, Epic i Riot.
+          Brak pasujących aplikacji lub gier w tym widoku.{' '}
+          {hideUnused && unusedCount > 0
+            ? 'Odznacz „Ukryj nieużywane (0s)”, aby zobaczyć również wykryte, jeszcze nieuruchomione gry.'
+            : 'Kliknij „Skanuj gry” lub „Dodaj własną”.'}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
@@ -263,6 +338,106 @@ export const AppsLibraryPage: React.FC<Props> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {customOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCustomOpen(false)}
+        >
+          <div
+            className="w-full max-w-md pd-card p-5 flex flex-col gap-4 shadow-2xl"
+            style={{ background: 'var(--modal-bg)', borderColor: 'var(--border-strong)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-[15px] font-bold text-[var(--text)]">
+                Dodaj własną grę / aktywność offline
+              </h3>
+              <button
+                onClick={() => setCustomOpen(false)}
+                className="pd-btn p-1.5 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3 text-xs">
+              <div>
+                <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                  Nazwa wyświetlana
+                </label>
+                <input
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="np. Wiedźmin 3 (GOG), Czytanie książki, Siłownia..."
+                  className="pd-input w-full px-3 py-2 rounded-lg"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                  Plik .exe (opcjonalnie — dla aktywności offline zostaw puste)
+                </label>
+                <input
+                  value={customExe}
+                  onChange={(e) => setCustomExe(e.target.value)}
+                  placeholder="np. witcher3.exe"
+                  className="pd-input w-full px-3 py-2 rounded-lg font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] text-[var(--text-muted)] block mb-1">
+                    Kategoria
+                  </label>
+                  <select
+                    value={customCatId}
+                    onChange={(e) => setCustomCatId(Number(e.target.value))}
+                    className="pd-input w-full px-3 py-2 rounded-lg"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] text-[var(--text-muted)] block mb-1">Źródło</label>
+                  <select
+                    value={customSource}
+                    onChange={(e) => setCustomSource(e.target.value)}
+                    className="pd-input w-full px-3 py-2 rounded-lg"
+                  >
+                    <option value="desktop">Desktop / Offline</option>
+                    <option value="steam">Steam</option>
+                    <option value="epic">Epic</option>
+                    <option value="riot">Riot</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                onClick={() => setCustomOpen(false)}
+                className="pd-btn px-3 py-1.5 rounded-lg text-xs cursor-pointer"
+              >
+                Anuluj
+              </button>
+              <button
+                onClick={handleAddCustom}
+                disabled={savingCustom || !customName.trim()}
+                className="px-4 py-1.5 rounded-lg accent-bg text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {savingCustom ? 'Dodawanie...' : 'Dodaj do biblioteki'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

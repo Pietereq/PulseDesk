@@ -10,6 +10,7 @@ import {
   Palette,
   Pause,
   Play,
+  Search,
   Settings,
   Sparkles,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ interface Props {
   currentTheme: ThemeId;
   onSelectTheme: (theme: ThemeId) => void;
   onTogglePause: () => void;
+  onOpenCommandPalette: () => void;
 }
 
 const NAV_ITEMS: {
@@ -46,6 +48,7 @@ export const Sidebar: React.FC<Props> = ({
   currentTheme,
   onSelectTheme,
   onTogglePause,
+  onOpenCommandPalette,
 }) => {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const isPaused = liveStatus?.trackingPaused ?? false;
@@ -56,7 +59,7 @@ export const Sidebar: React.FC<Props> = ({
     <aside className="pd-sidebar w-[244px] shrink-0 h-full flex flex-col justify-between p-3.5 z-20 relative">
       <div>
         {/* Brand */}
-        <div className="flex items-center gap-2.5 px-2 py-2 mb-4">
+        <div className="flex items-center gap-2.5 px-2 py-2 mb-2.5">
           <div className="w-8 h-8 rounded-lg accent-bg flex items-center justify-center shrink-0">
             <Activity className="w-4 h-4 text-white" />
           </div>
@@ -69,6 +72,20 @@ export const Sidebar: React.FC<Props> = ({
             </div>
           </div>
         </div>
+
+        {/* Command Palette Trigger */}
+        <button
+          onClick={onOpenCommandPalette}
+          className="w-full mb-3 px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] flex items-center justify-between text-[12px] text-[var(--text-muted)] hover:text-[var(--text)] transition cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <Search className="w-3.5 h-3.5" />
+            Szukaj...
+          </span>
+          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border-subtle)]">
+            Ctrl+K
+          </kbd>
+        </button>
 
         {/* Navigation */}
         <nav className="flex flex-col gap-0.5">

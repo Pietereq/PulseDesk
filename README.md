@@ -43,16 +43,17 @@
 
 | Moduł | Co potrafi |
 | :--- | :--- |
-| ⏱️ **Lekki tracker w tle (Rust + Win32)** | Działa po cichu z zasobnika systemowego (System Tray), zużywa ułamek zasobów i zapisuje wszystkie sesje lokalnie w SQLite (`WAL mode`). |
-| 🧠 **Inteligentne wykrywanie AFK** | Wykrywa bezczynność przez `GetLastInputInfo`, ale respektuje odtwarzanie audio (WASAPI — np. YouTube/Netflix), pełny ekran i kontrolery (XInput). |
-| 🎮 **Auto-wykrywanie gier + okładki** | Automatycznie skanuje lokalne manifesty **Steam** (wraz z okładkami z `librarycache`), **Epic Games** i **Riot Games** oraz wyciąga ikony `.exe` bez łączenia się z internetem. |
-| 🌐 **Analiza kart przeglądarki** | Rozdziela aktywność w Chrome, Edge, Brave, Firefox, Opera, Zen i Vivaldi na konkretne serwisy (*YouTube, Twitch, Netflix, Claude, ChatGPT, GitHub, Figma, Spotify Web* itd.). |
-| 🗂️ **Kategorie i własne reguły** | Wbudowany podział na *Gry (Steam / Epic / Riot / Inne)*, *Produktywność & Tworzenie* (`Roblox Studio`, `Blender`, `Claude`, `Antigravity`, `VS Code`…), *Aplikacje* (`Discord`, `Spotify`…) i *Rozrywkę* + pełna edycja reguł w UI. |
-| 📅 **Kalendarz zakresu dat i Pory Dnia** | Wybierz dowolny przedział od–do (np. *12 lutego → 25 marca*), analizuj rozkład godzinowy `00:00–23:00` (szczyt / najmniej aktywne godziny), pory dnia (*Poranek / Popołudnie / Wieczór / Noc*), dni tygodnia, **Oś czasu dnia** oraz **Heat-mapę GitHub-style**. |
-| 📋 **Tablica Zadań (Kanban — styl Trello)** | Przeciąganie kart Drag & Drop między kolumnami, własne kolumny, priorytety, kolorowe etykiety, terminy i **checklisty podzadań** z paskiem postępu. |
-| 💧 **Opcjonalna pigułka przypomnień** | Dyskretny overlay w stylu wyspy na górze ekranu (*Woda, Przerwa dla oczu 20-20-20, Rozciąganie*) z globalnym przełącznikiem **ON/OFF** i trybem ciszy w grach pełnoekranowych. |
+| ⏱️ **Lekki tracker w tle (Rust + Win32)** | Działa po cichu z zasobnika systemowego (z żywym podglądem czasu w tooltipie tray), wygładza szybkie Alt+Tab, zlicza aplikacje uruchomione przed startem i zapisuje wszystko lokalnie w SQLite (`WAL mode`). |
+| 🧠 **Inteligentne AFK, Focus Score i Cele** | Wykrywa AFK z uwzględnieniem audio (WASAPI), pełnego ekranu i pada (XInput), oblicza **Focus Score (0–100)**, bloki głębokiej pracy oraz śledzi **dzienne cele, limity i passy (Streaks)**. |
+| 🎮 **Auto-wykrywanie gier + okładki** | Automatycznie skanuje lokalne manifesty **Steam** (z okładkami z `librarycache`), **Epic Games** i **Riot Games**, obsługuje własne gry/aktywności offline, scalanie duplikatów i wykluczanie aplikacji (np. Rainmeter). |
+| 🌐 **Analiza kart i tytułów okien** | Rozdziela aktywność w Chrome, Edge, Brave, Firefox, Opera, Zen i Vivaldi na konkretne serwisy oraz pokazuje **Top projekty / tytuły okien** dla każdej aplikacji. |
+| 🗂️ **Kategorie, reguły i edycja sesji** | Wbudowane reguły dopasowane do aplikacji na Twoim PC, ręczne dodawanie sesji offline, przycinanie i usuwanie pojedynczych sesji oraz filtr mikro-sesji na dwutorowej Osi czasu dnia. |
+| 📅 **Kalendarz zakresu dat i Pory Dnia** | Wybierz dowolny przedział od–do, analizuj rozkład godzinowy `00:00–23:00`, pory dnia, dni tygodnia, **Oś czasu dnia** (ze skrótami `←` / `→`) oraz **Heat-mapę GitHub-style**. |
+| 📋 **Kanban + Focus / Pomodoro Timer** | Przeciąganie kart Drag & Drop, archiwizacja, wyszukiwarka/filtry, potwierdzanie usuwania kolumn oraz wbudowany **Focus Timer (25m / 50m / Stoper)** zapisujący czas bezpośrednio na kartach. |
+| ⌨️ **Paleta Komend (`Ctrl+K`) i Auto-Backup** | Szybkie wyszukiwanie aplikacji, zakładek, motywów i akcji pod `Ctrl+K`, skróty `Ctrl+1..6` oraz codzienny automatyczny backup SQLite z bezpiecznym 1-klikowym przywracaniem. |
+| 💧 **Opcjonalna pigułka przypomnień** | Dyskretny, przezroczysty overlay na górze ekranu (*Woda, Przerwa dla oczu 20-20-20, Rozciąganie* oraz alerty limitów dziennych) z trybem ciszy w grach pełnoekranowych. |
 | 🎨 **6 motywów + Sync z Dynamic Island** | Wybieraj między **Obsidian Pro**, **OLED Carbon**, **Graphite Studio**, **Nordic Slate**, jasnym **Daylight Paper** i **Dynamic Island**, zmieniaj gęstość UI i synchronizuj akcent na żywo z `liveArtColor` z Windhawk. |
-| 🔄 **Wbudowany Auto-Updater (GitHub)** | Automatycznie sprawdza nowe wydania na GitHub Releases, wyświetla elegancki baner z opisem zmian, pobiera instalator z paskiem postępu i aktualizuje aplikację jednym kliknięciem. |
+| 🔄 **Wbudowany Auto-Updater (GitHub)** | Automatycznie sprawdza nowe wydania na GitHub Releases, pobiera instalator z paskiem postępu i aktualizuje aplikację jednym kliknięciem. |
 
 ---
 

@@ -1,0 +1,75 @@
+# Changelog — PulseDesk
+
+Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku.
+
+---
+
+## [1.1.0] — Power-User Overhaul (2026-12-04)
+
+Kompleksowy pakiet ulepszeń zaprojektowany na bazie krytycznego audytu UX/produktu dla wymagających użytkowników trackerów czasu.
+
+### ✨ Nowe funkcje
+
+- **Wygładzanie szybkiego Alt+Tab (`mergeGapSec`) i filtr mikro-sesji:**
+  - Backend Rust (`tracker.rs`) automatycznie scala powroty do tej samej aplikacji w konfigurowalnym oknie czasu (domyślnie `25s`) i odrzuca przypadkowe `< 2s` przełączenia okien.
+  - Oś czasu dnia posiada przełącznik **„Ukryj mikro-sesje (<15s)”** (włączony domyślnie).
+- **Pełne zarządzanie sesjami i scalanie duplikatów aplikacji:**
+  - Dodawanie sesji ręcznie (**„+ Dodaj sesję ręcznie”**) na osi czasu (np. czas offline, spotkania, czytanie).
+  - Przycinanie czasu trwania (edycja inline) oraz usuwanie pojedynczych sesji na osi czasu i w oknie szczegółów aplikacji.
+  - **Scalanie duplikatów aplikacji (`Scal duplikat`)** w oknie szczegółów — transakcyjne przeniesienie całej historii sesji z duplikatu do aplikacji docelowej.
+- **Dwuwarstwowa Oś czasu dnia (Dual-Track):**
+  - Sesje wykryte sprzed startu aplikacji (`Przed startem`) renderują się na osobnym, subtelnym dolnym torze zamiast zasłaniać aktywne sesje pierwszoplanowe, z własnym przełącznikiem widoczności.
+- **Focus Score (0–100), Trendy Produktywności i Wnioski:**
+  - Nowa karta KPI **Focus Score** uwzględniająca udział produktywności oraz liczbę bloków głębokiej pracy (`>= 25 min`), oddzielna delta produktywności oraz pasek automatycznych wniosków z okresu na stronie *Przegląd*.
+- **Dzienne Cele, Limity Czasu i Passy (Streaks):**
+  - Nowa tabela SQLite `goals` obsługująca cele minimalne (`min_daily`) oraz limity maksymalne (`max_daily`) z obliczaniem passy kolejnych dni (do 60 dni wstecz).
+  - Podgląd pasków postępu i pass na stronie *Przegląd* + pełne zarządzanie w Ustawieniach + opcjonalny alert **Pigułką Wellness** po przekroczeniu limitu dziennego.
+- **Focus / Pomodoro Timer połączony z tablicą Kanban:**
+  - Przycisk **„▶ Pracuj”** na każdej karcie Kanban uruchamia pływający **FocusTimerBar** (`Pomodoro 25m` / `Deep 50m` / `Stoper`).
+  - Po zakończeniu zapisuje przepracowany czas w kolumnie `kanban_cards.tracked_seconds` i wyświetla licznik `⏱` bezpośrednio na karcie oraz w jej edytorze.
+- **Bezpieczeństwo i filtry w tablicy Kanban:**
+  - Modal potwierdzający przed usunięciem kolumny z dokładną liczbą kart (ochrona przed przypadkowym `ON DELETE CASCADE`).
+  - Pełna obsługa **Archiwizuj / Przywróć z archiwum** + pasek wyszukiwania i filtrowania (tekst, priorytet, etykieta).
+- **Top Projekty / Tytuły okien w szczegółach aplikacji:**
+  - Karta **„Top projekty / tytuły okien w zakresie”** agregująca czas spędzony w konkretnych plikach, repozytoriach, stronach lub projektach.
+- **Paleta Komend (`Ctrl+K`) i skróty klawiszowe:**
+  - Szybka paleta `Ctrl+K` (nawigacja między zakładkami, skok do dowolnej aplikacji, zmiana motywu, pauza trackera, skan gier/aplikacji, sprawdzanie aktualizacji).
+  - Skróty `Ctrl+1..6` dla zakładek oraz `←` / `→` do zmiany dni na Osi czasu.
+- **Dynamiczny Tooltip w zasobniku (System Tray):**
+  - Ikona w trayu na bieżąco aktualizuje dymek: `PulseDesk • Dzisiaj: Xg Ym • Aktywne: <Aplikacja> (Zm)` (oraz stany `Wstrzymane` / `AFK`).
+- **Biblioteka Aplikacji i Gier:**
+  - Przełącznik **„Ukryj nieużywane (0s)”** (domyślnie włączony w *Wszystkie*, wyłączony w *Gry*, aby nowo zeskanowane gry były od razu widoczne).
+  - Modal **„+ Dodaj własną”** do dodawania własnych gier spoza launcherów (np. GOG) lub aktywności offline.
+- **Przebudowane Ustawienia (5 zakładek + 100% Auto-Save) oraz Auto-Backup SQLite z przywracaniem:**
+  - Długa strona ustawień podzielona na 5 przejrzystych zakładek: *Wygląd*, *Śledzenie i Cele*, *Reguły i Wykluczenia*, *Przypomnienia*, *Dane i Aktualizacje*.
+  - Wszystkie przełączniki i pola zapisują się automatycznie bez szukania przycisku „Zapisz”.
+  - **Automatyczny dzienny backup SQLite** (`VACUUM INTO`) przy starcie z rotacją ostatnich `N` kopii (domyślnie 7) oraz lista kopii z **bezpiecznym 1-klikowym przywracaniem** (tworzącym wcześniej kopię `pre_restore_*.db`).
+
+---
+
+## [1.0.5] — Wykluczanie aplikacji, poprawka skanera gier i filtr reguł PC (2026-12-03)
+
+- Dodano wykluczanie wybranych aplikacji z liczenia i wykresów (`is_ignored`, np. Rainmeter, Wallpaper Engine) z poziomu biblioteki, szczegółów aplikacji i Ustawień.
+- Naprawiono działanie przycisku **„Skanuj gry”** — wykryte gry Steam/Epic/Riot zapisywane są bezpośrednio w SQLite i pojawiają się od razu w zakładce *Gry*.
+- Przefiltrowano listę reguł kategoryzacji, aby domyślnie wyświetlała tylko reguły pasujące do aplikacji faktycznie obecnych na komputerze.
+
+## [1.0.4] — Zliczanie aplikacji uruchomionych przed startem + poprawka Wellness Pill (2026-12-03)
+
+- Dodano skanowanie i bezpieczne (bez podwójnego naliczania czasu) doliczanie aplikacji uruchomionych przed startem PulseDesk.
+- Naprawiono czarne tło wokół zaokrąglonej pigułki powiadomień Wellness Pill (prawdziwa przezroczystość okna overlay).
+
+## [1.0.3] — Naprawa synchronizacji kolorów z Windhawk Dynamic Island (2026-12-03)
+
+- Naprawiono odczyt `liveArtColor` / `liveArtColor2` z rejestru Windhawk (odpytywanie co 300 ms, poprawny format `0xAARRGGBB` i natychmiastowa aktualizacja zmiennych CSS).
+
+## [1.0.2] — 6 profesjonalnych motywów i przebudowa UI (2026-12-03)
+
+- Wprowadzono 6 dopracowanych motywów (*Obsidian Pro*, *OLED Carbon*, *Graphite Studio*, *Nordic Slate*, jasny *Daylight Paper*, *Dynamic Island*) + przełącznik gęstości interfejsu.
+
+## [1.0.1] — Statyczne linkowanie WebView2Loader w wydaniach GitHub Actions (2026-12-03)
+
+- Rozwiązano błąd braku `WebView2Loader.dll` u użytkowników pobierających `pulsedesk.exe` z GitHub Releases poprzez statyczne budowanie MSVC na CI oraz dołączenie DLL do instalatora NSIS.
+
+## [1.0.0] — Pierwsze wydanie publiczne (2026-12-03)
+
+- Pierwsza kompletna wersja lokalnego dashboardu czasu, gier (Steam/Epic/Riot), kart przeglądarki, tablicy Kanban, pigułki Wellness oraz wbudowanego Auto-Updatera.

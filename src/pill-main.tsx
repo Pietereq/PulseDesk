@@ -18,12 +18,21 @@ const WellnessPillApp: React.FC = () => {
   const [payload, setPayload] = useState<WellnessPillPayload | null>(null);
 
   useEffect(() => {
-    api.getCurrentPill().then((p) => p && setPayload(p));
+    const syncCurrent = () => {
+      api.getCurrentPill().then((p) => {
+        if (p) setPayload(p);
+      });
+    };
+    syncCurrent();
     api.getSettings().then((st) => applyThemeAttributes(st.theme, st.density));
     api.getLiveStatus().then((st) => {
       document.documentElement.style.setProperty('--c1', st.accentC1);
       document.documentElement.style.setProperty('--c2', st.accentC2);
     });
+
+    const onWake = () => syncCurrent();
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
 
     const unsubs: (() => void)[] = [];
     listen<WellnessPillPayload>('wellness:show', (ev) => {
@@ -39,7 +48,11 @@ const WellnessPillApp: React.FC = () => {
       applyThemeAttributes(ev.payload.theme, ev.payload.density);
     }).then((u) => unsubs.push(u));
 
-    return () => unsubs.forEach((u) => u());
+    return () => {
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+      unsubs.forEach((u) => u());
+    };
   }, []);
 
   if (!payload) return null;

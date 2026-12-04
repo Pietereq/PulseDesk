@@ -202,6 +202,9 @@ pub fn run() {
                     "toggle_wellness" => {
                         let mut s = state_for_menu.settings.read().clone();
                         s.wellness_enabled = !s.wellness_enabled;
+                        if s.wellness_enabled {
+                            wellness::unmute_wellness_today(&state_for_menu);
+                        }
                         let _ = state_for_menu.db.save_settings(&s);
                         *state_for_menu.settings.write() = s.clone();
                         let _ = app_h.emit("settings:updated", s);
@@ -297,10 +300,17 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
+                } else if window.label() == "wellness-pill" {
+                    // Never destroy the overlay window (e.g. via Alt+F4), just hide & reset state
+                    api.prevent_close();
+                    let _ = window.hide();
+                    if let Some(st) = window.try_state::<Arc<AppState>>() {
+                        st.wellness.lock().current_pill = None;
+                    }
                 }
             }
         })
@@ -340,6 +350,8 @@ pub fn run() {
             commands::list_reminders,
             commands::upsert_reminder,
             commands::delete_reminder,
+            commands::get_wellness_status,
+            commands::unmute_wellness_today,
             commands::test_wellness_pill,
             commands::get_current_pill,
             commands::dismiss_wellness_pill,

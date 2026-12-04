@@ -468,9 +468,11 @@ pub fn upsert_reminder(
     interval_min: i64,
     enabled: bool,
 ) -> Result<i64, String> {
-    state
+    let rid = state
         .db
-        .upsert_reminder(id, &title, &message, &icon, interval_min, enabled)
+        .upsert_reminder(id, &title, &message, &icon, interval_min, enabled)?;
+    wellness::on_reminder_updated(&state, rid, interval_min, enabled);
+    Ok(rid)
 }
 
 #[tauri::command]
@@ -479,11 +481,24 @@ pub fn delete_reminder(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), S
 }
 
 #[tauri::command]
+pub fn get_wellness_status(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> WellnessStatus {
+    wellness::get_wellness_status(&app, &state)
+}
+
+#[tauri::command]
+pub fn unmute_wellness_today(state: State<'_, Arc<AppState>>) {
+    wellness::unmute_wellness_today(&state);
+}
+
+#[tauri::command]
 pub fn test_wellness_pill(app: AppHandle, state: State<'_, Arc<AppState>>) {
     let payload = WellnessPillPayload {
         reminder_id: 0,
         title: "Napij się wody i rozciągnij!".to_string(),
-        message: "Krótka przerwa na regenerację — wygląd dopasowany do Twojego motywu.".to_string(),
+        message: "Krótka przerwa na regenerację — podgląd testowy (nie wycisza prawdziwych przypomnień).".to_string(),
         icon: "droplets".to_string(),
         active_minutes: 45,
     };
@@ -521,10 +536,15 @@ pub fn save_settings(
     state: State<'_, Arc<AppState>>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
-    let old_shortcut = state.settings.read().global_shortcut.clone();
+    let prev = state.settings.read().clone();
+    let old_shortcut = prev.global_shortcut.clone();
 
-    // Update Windows autostart registry
-    autostart::set_enabled(settings.autostart_enabled, settings.start_minimized)?;
+    // Only touch Windows autostart registry when autostart settings actually changed
+    if prev.autostart_enabled != settings.autostart_enabled
+        || prev.start_minimized != settings.start_minimized
+    {
+        autostart::set_enabled(settings.autostart_enabled, settings.start_minimized)?;
+    }
 
     // Update global shortcut if changed (rollback on invalid string)
     if old_shortcut != settings.global_shortcut && !settings.global_shortcut.trim().is_empty() {
@@ -535,6 +555,11 @@ pub fn save_settings(
             }
             return Err(err);
         }
+    }
+
+    // Clear mute_today whenever user re-enables wellness reminders
+    if !prev.wellness_enabled && settings.wellness_enabled {
+        wellness::unmute_wellness_today(&state);
     }
 
     state.db.save_settings(&settings)?;

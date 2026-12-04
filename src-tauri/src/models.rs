@@ -311,6 +311,24 @@ pub struct WellnessPillPayload {
     pub active_minutes: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderCountdown {
+    pub reminder_id: i64,
+    pub remaining_seconds: i64,
+    pub snoozed_seconds: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WellnessStatus {
+    pub enabled: bool,
+    pub muted_today: bool,
+    pub blocked_by_fullscreen: bool,
+    pub pill_visible: bool,
+    pub countdowns: Vec<ReminderCountdown>,
+}
+
 fn default_true() -> bool {
     true
 }

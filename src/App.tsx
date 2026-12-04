@@ -266,6 +266,7 @@ export const App: React.FC = () => {
 
   const handleSaveSettings = async (next: AppSettings) => {
     applyThemeAttributes(next.theme, next.density);
+    setSettings(next);
     const saved = await api.saveSettings(next);
     setSettings(saved);
     const live = await api.getLiveStatus();
@@ -274,18 +275,19 @@ export const App: React.FC = () => {
   };
 
   const handleQuickApplyTheme = async (theme: ThemeId, density?: string) => {
-    if (!settings) return;
+    // Always fetch freshest settings from backend before patching theme/density so we never clobber recent toggles
+    const current = (await api.getSettings().catch(() => settings)) ?? settings;
+    if (!current) return;
     const meta = THEMES.find((t) => t.id === theme);
-    const nextDensity = density ?? settings.density;
+    const nextDensity = density ?? current.density;
     const next: AppSettings = {
-      ...settings,
+      ...current,
       theme,
       density: nextDensity,
-      // When switching themes without Windhawk live sync, adopt the theme's curated default accent
       manualAccentC1:
-        !settings.syncWindhawkColor && meta ? meta.defaultAccentC1 : settings.manualAccentC1,
+        !current.syncWindhawkColor && meta ? meta.defaultAccentC1 : current.manualAccentC1,
       manualAccentC2:
-        !settings.syncWindhawkColor && meta ? meta.defaultAccentC2 : settings.manualAccentC2,
+        !current.syncWindhawkColor && meta ? meta.defaultAccentC2 : current.manualAccentC2,
     };
     applyThemeAttributes(next.theme, next.density);
     if (!next.syncWindhawkColor) {

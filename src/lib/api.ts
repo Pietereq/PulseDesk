@@ -21,6 +21,7 @@ import type {
   TimeOfDayAnalytics,
   UpdateInfo,
   WellnessPillPayload,
+  WellnessStatus,
 } from '../types';
 
 export function mediaUrl(file: string | null | undefined): string | null {
@@ -128,6 +129,8 @@ export const api = {
     enabled: boolean;
   }) => invoke<number>('upsert_reminder', params),
   deleteReminder: (id: number) => invoke<void>('delete_reminder', { id }),
+  getWellnessStatus: () => invoke<WellnessStatus>('get_wellness_status'),
+  unmuteWellnessToday: () => invoke<void>('unmute_wellness_today'),
   testWellnessPill: () => invoke<void>('test_wellness_pill'),
   getCurrentPill: () => invoke<WellnessPillPayload | null>('get_current_pill'),
   dismissWellnessPill: (action: 'done' | 'snooze' | 'mute_today', reminderId: number) =>

@@ -266,6 +266,20 @@ export interface WellnessPillPayload {
   activeMinutes: number;
 }
 
+export interface ReminderCountdown {
+  reminderId: number;
+  remainingSeconds: number;
+  snoozedSeconds: number;
+}
+
+export interface WellnessStatus {
+  enabled: boolean;
+  mutedToday: boolean;
+  blockedByFullscreen: boolean;
+  pillVisible: boolean;
+  countdowns: ReminderCountdown[];
+}
+
 export interface AppSettings {
   afkThresholdSec: number;
   ignoreAfkOnAudio: boolean;

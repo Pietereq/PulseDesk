@@ -23,7 +23,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPU
 use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId,
+    GetWindowThreadProcessId, IsZoomed,
 };
 
 use crate::classifier;
@@ -181,10 +181,12 @@ fn read_foreground_window() -> Option<ForegroundWindowInfo> {
             return None;
         }
 
-        // Fullscreen check
+        // Fullscreen check (ignore normal maximized desktop windows via IsZoomed == 0,
+        // so auto-hide / Windhawk taskbars don't falsely mark Chrome/VS Code as fullscreen)
         let mut is_fullscreen = false;
+        let is_maximized = IsZoomed(hwnd) != 0;
         let mut wrect: RECT = std::mem::zeroed();
-        if GetWindowRect(hwnd, &mut wrect) != 0 {
+        if !is_maximized && GetWindowRect(hwnd, &mut wrect) != 0 {
             let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             if !hmon.is_null() {
                 let mut mi: MONITORINFO = std::mem::zeroed();

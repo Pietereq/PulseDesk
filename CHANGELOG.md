@@ -4,6 +4,25 @@ Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku
 
 ---
 
+## [1.1.1] — Niezawodność Przypomnień Wellness i Ustawień (2026-12-04)
+
+### 🐛 Poprawki i ulepszenia
+
+- **Naprawa funkcji „Drzemka (+10 min)” (Snooze):** kliknięcie drzemki wcześniej zerowało licznik i po 10 minutach odliczało od nowa cały interwał (np. 10 + 45 min); teraz po upływie 10 minut przypomnienie pojawia się natychmiast.
+- **Naprawa wykrywania pełnego ekranu (DND) dla zmaksymalizowanych okien:** sprawdzanie `IsZoomed(hwnd) == 0` zapobiega fałszywemu traktowaniu zmaksymalizowanego Chrome, Discorda czy VS Code jako pełnego ekranu (np. przy ukrytym pasku zadań lub modach Windhawk), dzięki czemu przypomnienia nie są niepotrzebnie blokowane.
+- **Eliminacja blokady pigułki (`current_pill` deadlock) i ochrona okna przed zamknięciem:**
+  - Przechwytywanie `CloseRequested` (np. `Alt+F4`) na oknie `wellness-pill` — ukrywa okno i czyści stan zamiast trwale je niszczyć.
+  - Automatyczna samonaprawa stanu w pętli trackera, jeśli okno pigułki stało się niewidoczne.
+  - Podgląd testowy (**„Przetestuj pigułkę”**) nie może już przypadkowo wyciszyć prawdziwych przypomnień na cały dzień.
+  - Poprawiono wybudzanie okna na wierzchu (`unminimize` + `set_always_on_top(true)` + ponowna emisja zdarzenia po wybudzeniu WebView2).
+- **Koniec z „resetowaniem” ustawień i interwałów:**
+  - `save_settings` nie modyfikuje rejestru autostartu bez potrzeby, a przełączenie motywu zawsze pobiera najświeższe ustawienia z backendu (brak nadpisywania ostatnio zmienionych opcji).
+  - Kontrolowane pola interwałów przypomnień (`1–480 min` zamiast wymuszanego minimum `5 min`), zapisujące się na `Enter` i `onBlur` z potwierdzeniem toastem.
+- **Podgląd na żywo w zakładce *Przypomnienia*:**
+  - Pasek statusu (Aktywne / Wyciszone na dziś z przyciskiem **„Odcisz teraz”** / Wstrzymane przez pełny ekran) oraz licznik odliczający na żywo **„Za Xm Ys” / „Drzemka: Xm Ys”** przy każdym aktywnym przypomnieniu.
+
+---
+
 ## [1.1.0] — Power-User Overhaul (2026-12-04)
 
 Kompleksowy pakiet ulepszeń zaprojektowany na bazie krytycznego audytu UX/produktu dla wymagających użytkowników trackerów czasu.

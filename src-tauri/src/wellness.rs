@@ -1,7 +1,9 @@
+use std::time::Duration;
+
 use chrono::Local;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
-use crate::models::WellnessPillPayload;
+use crate::models::{ReminderCountdown, WellnessPillPayload, WellnessStatus};
 use crate::state::AppState;
 
 pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
@@ -9,16 +11,27 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
     let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
     let now_ts = chrono::Utc::now().timestamp();
 
+    // Self-heal deadlock: if state thinks a pill is shown, verify the window is actually visible
+    let window_actually_visible = app
+        .get_webview_window("wellness-pill")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+
     let mut trigger_payload: Option<WellnessPillPayload> = None;
     let mut should_check_goals = false;
 
     {
         let mut rt = state.wellness.lock();
+
+        if rt.current_pill.is_some() && !window_actually_visible {
+            rt.current_pill = None;
+        }
+
         if rt.muted_today_date.as_deref() == Some(&today_str) {
             return;
         }
         if rt.current_pill.is_some() {
-            // Pill is already displayed; don't stack another one
+            // Pill is genuinely visible right now; don't stack another one
             return;
         }
 
@@ -33,10 +46,28 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
                     if !r.enabled {
                         continue;
                     }
+
+                    // Handle active snooze properly: once snooze expires, fire immediately!
                     if let Some(&snooze_ts) = rt.snooze_until.get(&r.id) {
                         if now_ts < snooze_ts {
                             continue;
                         }
+                        if settings.wellness_dnd_fullscreen && is_fullscreen {
+                            // Defer until user exits fullscreen
+                            continue;
+                        }
+                        rt.snooze_until.remove(&r.id);
+                        rt.active_seconds_map.insert(r.id, 0);
+                        let payload = WellnessPillPayload {
+                            reminder_id: r.id,
+                            title: r.title,
+                            message: r.message,
+                            icon: r.icon,
+                            active_minutes: r.interval_min.max(1),
+                        };
+                        rt.current_pill = Some(payload.clone());
+                        trigger_payload = Some(payload);
+                        break;
                     }
 
                     let sec = rt.active_seconds_map.entry(r.id).or_insert(0);
@@ -45,10 +76,11 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
                     let threshold_sec = (r.interval_min.max(1)) * 60;
                     if *sec >= threshold_sec {
                         if settings.wellness_dnd_fullscreen && is_fullscreen {
-                            // Defer until user exits fullscreen
+                            // Defer until user exits fullscreen (cap at threshold so it fires right away after)
+                            *sec = threshold_sec;
                             continue;
                         }
-                        let mins = *sec / 60;
+                        let mins = (*sec / 60).max(1);
                         *sec = 0;
                         let payload = WellnessPillPayload {
                             reminder_id: r.id,
@@ -113,6 +145,76 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
     }
 }
 
+pub fn get_wellness_status(app: &AppHandle, state: &AppState) -> WellnessStatus {
+    let settings = state.settings.read().clone();
+    let is_fs = state.live_status.read().is_fullscreen;
+    let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
+    let now_ts = chrono::Utc::now().timestamp();
+    let rules = state.db.list_reminders().unwrap_or_default();
+
+    let pill_visible = app
+        .get_webview_window("wellness-pill")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+
+    let rt = state.wellness.lock();
+    let muted_today = rt.muted_today_date.as_deref() == Some(&today_str);
+
+    let countdowns: Vec<ReminderCountdown> = rules
+        .into_iter()
+        .filter(|r| r.enabled)
+        .map(|r| {
+            let snoozed_seconds = rt
+                .snooze_until
+                .get(&r.id)
+                .map(|&ts| (ts - now_ts).max(0))
+                .unwrap_or(0);
+            let elapsed = *rt.active_seconds_map.get(&r.id).unwrap_or(&0);
+            let threshold = (r.interval_min.max(1)) * 60;
+            let remaining_seconds = if snoozed_seconds > 0 {
+                snoozed_seconds
+            } else {
+                (threshold - elapsed).max(0)
+            };
+            ReminderCountdown {
+                reminder_id: r.id,
+                remaining_seconds,
+                snoozed_seconds,
+            }
+        })
+        .collect();
+
+    WellnessStatus {
+        enabled: settings.wellness_enabled,
+        muted_today,
+        blocked_by_fullscreen: settings.wellness_dnd_fullscreen && is_fs,
+        pill_visible,
+        countdowns,
+    }
+}
+
+pub fn unmute_wellness_today(state: &AppState) {
+    let mut rt = state.wellness.lock();
+    rt.muted_today_date = None;
+}
+
+pub fn on_reminder_updated(state: &AppState, id: i64, interval_min: i64, enabled: bool) {
+    let mut rt = state.wellness.lock();
+    if !enabled {
+        rt.active_seconds_map.insert(id, 0);
+        rt.snooze_until.remove(&id);
+        return;
+    }
+    // Reset snooze & clamp elapsed seconds if interval was shortened
+    rt.snooze_until.remove(&id);
+    let max_sec = (interval_min.max(1)) * 60;
+    if let Some(sec) = rt.active_seconds_map.get_mut(&id) {
+        if *sec >= max_sec {
+            *sec = max_sec.saturating_sub(5);
+        }
+    }
+}
+
 pub fn show_pill_window(app: &AppHandle, payload: &WellnessPillPayload) {
     if let Some(win) = app.get_webview_window("wellness-pill") {
         // Position top-center on primary monitor (below Dynamic Island notch area)
@@ -124,8 +226,22 @@ pub fn show_pill_window(app: &AppHandle, payload: &WellnessPillPayload) {
             let y = (54.0 * scale) as i32;
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
+        let _ = win.unminimize();
+        let _ = win.set_always_on_top(true);
         let _ = win.show();
         let _ = win.emit("wellness:show", payload.clone());
+
+        // Emit once more after 150ms in case the hidden WebView2 took a moment to wake up
+        let app_clone = app.clone();
+        let payload_clone = payload.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            if let Some(w) = app_clone.get_webview_window("wellness-pill") {
+                if w.is_visible().unwrap_or(false) {
+                    let _ = w.emit("wellness:show", payload_clone);
+                }
+            }
+        });
     }
 }
 
@@ -134,18 +250,25 @@ pub fn hide_pill_window(app: &AppHandle, state: &AppState, action: &str, reminde
     {
         let mut rt = state.wellness.lock();
         rt.current_pill = None;
-        match action {
-            "snooze" => {
-                rt.snooze_until.insert(reminder_id, now_ts + 600); // +10 min
+        // Ignore test pills (id == 0) for snooze/mute so testing never silences real reminders!
+        if reminder_id > 0 {
+            match action {
+                "snooze" => {
+                    rt.snooze_until.insert(reminder_id, now_ts + 600); // +10 min
+                    rt.active_seconds_map.insert(reminder_id, 0);
+                }
+                "mute_today" => {
+                    let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
+                    rt.muted_today_date = Some(today_str);
+                }
+                _ => {
+                    rt.active_seconds_map.insert(reminder_id, 0);
+                    rt.snooze_until.remove(&reminder_id);
+                }
             }
-            "mute_today" => {
-                let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
-                rt.muted_today_date = Some(today_str);
-            }
-            _ => {
-                rt.active_seconds_map.insert(reminder_id, 0);
-                rt.snooze_until.remove(&reminder_id);
-            }
+        } else if reminder_id < 0 && action == "mute_today" {
+            let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
+            rt.muted_today_date = Some(today_str);
         }
     }
     if let Some(win) = app.get_webview_window("wellness-pill") {

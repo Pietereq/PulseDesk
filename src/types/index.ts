@@ -167,6 +167,72 @@ export interface BackupFileInfo {
   modifiedTs: number;
 }
 
+export type WrappedPeriodKind = 'weekly' | 'monthly' | 'yearly';
+
+export interface WrappedAppHighlight {
+  appId: number;
+  displayName: string;
+  exeName: string;
+  source: string;
+  iconFile: string | null;
+  coverFile: string | null;
+  categoryName: string;
+  categoryColor: string;
+  seconds: number;
+  percentage: number;
+  sessionCount: number;
+}
+
+export interface WrappedReport {
+  periodKind: WrappedPeriodKind | string;
+  periodOffset: number;
+  periodKey: string;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  totalSeconds: number;
+  previousTotalSeconds: number;
+  deltaPercent: number | null;
+  activeDays: number;
+  totalDaysInPeriod: number;
+  dailyAverageSeconds: number;
+  focusScore: number;
+  productivitySeconds: number;
+  gamingSeconds: number;
+  appsSeconds: number;
+  entertainmentSeconds: number;
+  otherSeconds: number;
+  deepWorkBlocks: number;
+  longestSessionSeconds: number;
+  longestSessionApp: string | null;
+  topApps: WrappedAppHighlight[];
+  topGames: WrappedAppHighlight[];
+  topCategoryName: string | null;
+  topCategoryColor: string | null;
+  topCategorySeconds: number;
+  peakHour: number | null;
+  chronotypeTitle: string;
+  chronotypeDesc: string;
+  personaTitle: string;
+  personaTagline: string;
+  personaAccent: string;
+  busiestDayDate: string | null;
+  busiestDaySeconds: number;
+  completedKanbanCards: number;
+  highlights: string[];
+}
+
+export interface AppNotification {
+  id: string;
+  kind: 'wrapped' | 'update' | 'info' | string;
+  title: string;
+  message: string;
+  periodKind: WrappedPeriodKind | string | null;
+  periodOffset: number | null;
+  createdTs: number;
+  read: boolean;
+}
+
 export interface HeatmapDay {
   date: string;
   seconds: number;

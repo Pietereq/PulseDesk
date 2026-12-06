@@ -775,6 +775,40 @@ pub fn delete_goal(state: State<'_, Arc<AppState>>, id: i64) -> Result<(), Strin
     state.db.delete_goal(id)
 }
 
+// ==================== WRAPPED REPORTS & NOTIFICATIONS (v1.2.0) ====================
+
+#[tauri::command]
+pub fn get_wrapped_report(
+    state: State<'_, Arc<AppState>>,
+    period_kind: String,
+    offset: Option<i32>,
+) -> Result<WrappedReport, String> {
+    state.db.get_wrapped_report(&period_kind, offset.unwrap_or(0))
+}
+
+#[tauri::command]
+pub fn list_notifications(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<AppNotification>, String> {
+    state.db.list_notifications()
+}
+
+#[tauri::command]
+pub fn mark_notification_read(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<(), String> {
+    state.db.mark_notification_read(&id)
+}
+
+#[tauri::command]
+pub fn mark_all_notifications_read(
+    state: State<'_, Arc<AppState>>,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    state.db.mark_all_notifications_read(&ids)
+}
+
 #[tauri::command]
 pub fn get_database_path(state: State<'_, Arc<AppState>>) -> String {
     state.db.db_path().to_string_lossy().to_string()

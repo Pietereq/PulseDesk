@@ -4,6 +4,22 @@ Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku
 
 ---
 
+## [1.2.0] — PulseDesk Wrapped (Tygodniowy / Miesięczny / Roczny) i Centrum Powiadomień (2026-12-06)
+
+### ✨ Nowe funkcje
+
+- **PulseDesk Wrapped (w stylu Spotify Wrapped):**
+  - Interaktywny 6-slajdowy raport podsumowujący aktywność za **Tydzień**, **Miesiąc** lub **Rok** (z przełączaniem wstecz na wcześniejsze okresy i nawigacją klawiaturą `←` / `→` / `Esc`).
+  - Slajdy: *Łączny czas i trend %*, *Dominująca kategoria + Focus Score + bloki Deep Work*, *Podium Top 5 Aplikacji*, *Strefa Gier z okładkami Steam/Epic/Riot*, *Twój Chronotyp (Nocny Marek / Poranny Skowronek / Popołudniowy Sprinter / Wieczorny Strateg) i rekordy*, oraz *Karta Profilu (Archetyp)* z 1-klikowym kopiowaniem podsumowania **Markdown**.
+  - Dostępny w dowolnym momencie z paska bocznego (*Podsumowania Wrapped*), dzwonka powiadomień oraz Palety Komend (`Ctrl+K`).
+- **Centrum Powiadomień (ikona dzwonka w prawym górnym rogu):**
+  - Automatycznie informuje z licznikiem nieprzeczytanych o gotowym raporcie tygodniowym (pod koniec tygodnia / po zamkniętym tygodniu), miesięcznym, rocznym oraz o dostępnych aktualizacjach z GitHub Releases.
+  - Stan przeczytania powiadomień zapisywany jest lokalnie w SQLite (`notification_reads`).
+- **Optymalizacja rozmiaru buildów lokalnych:**
+  - Dodano `[profile.dev]` z `debug = 0` i `incremental = false` w `src-tauri/Cargo.toml`, redukując rozmiar folderu `target\debug` z ~10 GB do ułamka tego rozmiaru.
+
+---
+
 ## [1.1.2] — Rejestrator skrótów klawiszowych (Click-to-Record) (2026-12-06)
 
 ### ✨ Ulepszenia

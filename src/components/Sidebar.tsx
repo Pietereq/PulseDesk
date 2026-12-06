@@ -26,6 +26,8 @@ interface Props {
   onSelectTheme: (theme: ThemeId) => void;
   onTogglePause: () => void;
   onOpenCommandPalette: () => void;
+  onOpenWrapped: () => void;
+  unreadNotifications: number;
 }
 
 const NAV_ITEMS: {
@@ -49,6 +51,8 @@ export const Sidebar: React.FC<Props> = ({
   onSelectTheme,
   onTogglePause,
   onOpenCommandPalette,
+  onOpenWrapped,
+  unreadNotifications,
 }) => {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const isPaused = liveStatus?.trackingPaused ?? false;
@@ -110,6 +114,25 @@ export const Sidebar: React.FC<Props> = ({
               </button>
             );
           })}
+
+          {/* PulseDesk Wrapped quick launcher */}
+          <button
+            onClick={onOpenWrapped}
+            className="mt-2 w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer text-left text-[var(--text-secondary)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)]"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--c1)' }} />
+              <span className="truncate">Podsumowania Wrapped</span>
+            </span>
+            {unreadNotifications > 0 && (
+              <span
+                className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center tabular-nums shrink-0"
+                style={{ background: 'var(--c1)' }}
+              >
+                {unreadNotifications}
+              </span>
+            )}
+          </button>
         </nav>
       </div>
 

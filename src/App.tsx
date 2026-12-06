@@ -5,6 +5,7 @@ import { addDaysIso, todayIso } from './lib/format';
 import { THEMES, applyThemeAttributes } from './lib/themes';
 import type {
   AccentThemeEvent,
+  AppNotification,
   AppSettings,
   AppStatsRow,
   Category,
@@ -17,6 +18,7 @@ import type {
   ThemeId,
   UpdateInfo,
   UpdateProgress,
+  WrappedPeriodKind,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { DateRangePicker } from './components/DateRangePicker';
@@ -24,6 +26,8 @@ import { AppDetailModal } from './components/AppDetailModal';
 import { UpdateBanner } from './components/UpdateBanner';
 import { CommandPalette } from './components/CommandPalette';
 import { FocusTimerBar } from './components/FocusTimerBar';
+import { NotificationCenter } from './components/NotificationCenter';
+import { WrappedModal } from './components/WrappedModal';
 import { OverviewPage } from './pages/OverviewPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
@@ -54,6 +58,12 @@ export const App: React.FC = () => {
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [focusCard, setFocusCard] = useState<KanbanCard | null>(null);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [wrappedState, setWrappedState] = useState<{
+    open: boolean;
+    kind: WrappedPeriodKind;
+    offset: number;
+  }>({ open: false, kind: 'weekly', offset: 0 });
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
@@ -103,10 +113,32 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const loadNotifications = useCallback(async () => {
+    try {
+      const list = await api.listNotifications();
+      setNotifications(list);
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
+  const handleOpenWrapped = async (
+    kind: WrappedPeriodKind,
+    offset = 0,
+    notificationId?: string
+  ) => {
+    setWrappedState({ open: true, kind, offset });
+    if (notificationId) {
+      await api.markNotificationRead(notificationId).catch(() => {});
+      await loadNotifications();
+    }
+  };
+
   useEffect(() => {
     loadMeta();
     loadKanban();
-  }, [loadMeta, loadKanban]);
+    loadNotifications();
+  }, [loadMeta, loadKanban, loadNotifications]);
 
   useEffect(() => {
     loadAnalytics();
@@ -321,6 +353,8 @@ export const App: React.FC = () => {
         onSelectTheme={(t) => handleQuickApplyTheme(t)}
         onTogglePause={handleTogglePause}
         onOpenCommandPalette={() => setPaletteOpen(true)}
+        onOpenWrapped={() => handleOpenWrapped('weekly', 0)}
+        unreadNotifications={notifications.filter((n) => !n.read).length}
       />
 
       <main className="pd-main flex-1 h-full overflow-y-auto relative z-10 p-6 flex flex-col gap-5">
@@ -329,16 +363,30 @@ export const App: React.FC = () => {
             {pageTitle[activeTab]}
           </h1>
 
-          {showDateRangeBar && (
-            <DateRangePicker
-              startDate={startDate}
-              endDate={endDate}
-              onChange={(s, e) => {
-                setStartDate(s);
-                setEndDate(e);
+          <div className="flex flex-wrap items-center gap-2.5">
+            {showDateRangeBar && (
+              <DateRangePicker
+                startDate={startDate}
+                endDate={endDate}
+                onChange={(s, e) => {
+                  setStartDate(s);
+                  setEndDate(e);
+                }}
+              />
+            )}
+
+            <NotificationCenter
+              notifications={notifications}
+              updateInfo={updateInfo}
+              installingUpdate={installingUpdate}
+              onOpenWrapped={(k, off, nid) => handleOpenWrapped(k, off, nid)}
+              onInstallUpdate={handleInstallUpdate}
+              onMarkAllRead={async () => {
+                await api.markAllNotificationsRead(notifications.map((n) => n.id));
+                await loadNotifications();
               }}
             />
-          )}
+          </div>
         </header>
 
         {updateInfo?.updateAvailable && !updateDismissed && (
@@ -496,6 +544,15 @@ export const App: React.FC = () => {
           setUpdateDismissed(false);
           if (!info.updateAvailable) setActiveTab('settings');
         }}
+        onOpenWrapped={(kind) => handleOpenWrapped(kind, 0)}
+      />
+
+      <WrappedModal
+        open={wrappedState.open}
+        initialKind={wrappedState.kind}
+        initialOffset={wrappedState.offset}
+        onClose={() => setWrappedState((prev) => ({ ...prev, open: false }))}
+        onSelectApp={setSelectedAppId}
       />
     </div>
   );

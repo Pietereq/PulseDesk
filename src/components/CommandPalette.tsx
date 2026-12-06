@@ -41,6 +41,7 @@ interface Props {
   onRescanGames: () => void;
   onScanPreexisting: () => void;
   onCheckUpdates: () => void;
+  onOpenWrapped: (kind: 'weekly' | 'monthly' | 'yearly') => void;
 }
 
 export const CommandPalette: React.FC<Props> = ({
@@ -55,6 +56,7 @@ export const CommandPalette: React.FC<Props> = ({
   onRescanGames,
   onScanPreexisting,
   onCheckUpdates,
+  onOpenWrapped,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -150,6 +152,30 @@ export const CommandPalette: React.FC<Props> = ({
         icon: <RefreshCw className="w-4 h-4" />,
         run: onCheckUpdates,
       },
+      {
+        id: 'act-wrapped-week',
+        section: 'Raporty Wrapped',
+        label: 'Otwórz Raport Tygodniowy (PulseDesk Wrapped)',
+        subtitle: 'Slajdy podsumowujące tydzień',
+        icon: <Sparkles className="w-4 h-4" style={{ color: 'var(--c1)' }} />,
+        run: () => onOpenWrapped('weekly'),
+      },
+      {
+        id: 'act-wrapped-month',
+        section: 'Raporty Wrapped',
+        label: 'Otwórz Raport Miesięczny (PulseDesk Wrapped)',
+        subtitle: 'Slajdy podsumowujące miesiąc',
+        icon: <Sparkles className="w-4 h-4" style={{ color: 'var(--c1)' }} />,
+        run: () => onOpenWrapped('monthly'),
+      },
+      {
+        id: 'act-wrapped-year',
+        section: 'Raporty Wrapped',
+        label: 'Otwórz Raport Roczny (PulseDesk Wrapped)',
+        subtitle: 'Podsumowanie całego roku',
+        icon: <Sparkles className="w-4 h-4" style={{ color: 'var(--c1)' }} />,
+        run: () => onOpenWrapped('yearly'),
+      },
     ];
 
     const themes: CommandItem[] = THEMES.map((t) => ({
@@ -176,7 +202,7 @@ export const CommandPalette: React.FC<Props> = ({
     }));
 
     return [...navs, ...actions, ...appItems, ...themes];
-  }, [apps, isPaused, onSelectTab, onSelectApp, onSelectTheme, onTogglePause, onRescanGames, onScanPreexisting, onCheckUpdates]);
+  }, [apps, isPaused, onSelectTab, onSelectApp, onSelectTheme, onTogglePause, onRescanGames, onScanPreexisting, onCheckUpdates, onOpenWrapped]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

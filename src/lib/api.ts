@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   AppDetailResponse,
+  AppNotification,
   AppSettings,
   AppStatsRow,
   BackupFileInfo,
@@ -22,6 +23,8 @@ import type {
   UpdateInfo,
   WellnessPillPayload,
   WellnessStatus,
+  WrappedPeriodKind,
+  WrappedReport,
 } from '../types';
 
 export function mediaUrl(file: string | null | undefined): string | null {
@@ -186,6 +189,14 @@ export const api = {
     notifyOnReach: boolean;
   }) => invoke<number>('upsert_goal', params),
   deleteGoal: (id: number) => invoke<void>('delete_goal', { id }),
+
+  // Wrapped Reports & Notification Center (v1.2.0)
+  getWrappedReport: (periodKind: WrappedPeriodKind, offset = 0) =>
+    invoke<WrappedReport>('get_wrapped_report', { periodKind, offset }),
+  listNotifications: () => invoke<AppNotification[]>('list_notifications'),
+  markNotificationRead: (id: string) => invoke<void>('mark_notification_read', { id }),
+  markAllNotificationsRead: (ids: string[]) =>
+    invoke<void>('mark_all_notifications_read', { ids }),
 
   // GitHub Updater
   getAppVersion: () => invoke<string>('get_app_version'),

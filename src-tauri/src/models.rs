@@ -192,6 +192,76 @@ pub struct BackupFileInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WrappedAppHighlight {
+    pub app_id: i64,
+    pub display_name: String,
+    pub exe_name: String,
+    pub source: String,
+    pub icon_file: Option<String>,
+    pub cover_file: Option<String>,
+    pub category_name: String,
+    pub category_color: String,
+    pub seconds: i64,
+    pub percentage: f64,
+    pub session_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WrappedReport {
+    pub period_kind: String, // weekly | monthly | yearly
+    pub period_offset: i32,
+    pub period_key: String,
+    pub period_label: String,
+    pub start_date: String,
+    pub end_date: String,
+    pub total_seconds: i64,
+    pub previous_total_seconds: i64,
+    pub delta_percent: Option<f64>,
+    pub active_days: i64,
+    pub total_days_in_period: i64,
+    pub daily_average_seconds: i64,
+    pub focus_score: u8,
+    pub productivity_seconds: i64,
+    pub gaming_seconds: i64,
+    pub apps_seconds: i64,
+    pub entertainment_seconds: i64,
+    pub other_seconds: i64,
+    pub deep_work_blocks: i64,
+    pub longest_session_seconds: i64,
+    pub longest_session_app: Option<String>,
+    pub top_apps: Vec<WrappedAppHighlight>,
+    pub top_games: Vec<WrappedAppHighlight>,
+    pub top_category_name: Option<String>,
+    pub top_category_color: Option<String>,
+    pub top_category_seconds: i64,
+    pub peak_hour: Option<u32>,
+    pub chronotype_title: String,
+    pub chronotype_desc: String,
+    pub persona_title: String,
+    pub persona_tagline: String,
+    pub persona_accent: String,
+    pub busiest_day_date: Option<String>,
+    pub busiest_day_seconds: i64,
+    pub completed_kanban_cards: i64,
+    pub highlights: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppNotification {
+    pub id: String,
+    pub kind: String, // wrapped | update | info
+    pub title: String,
+    pub message: String,
+    pub period_kind: Option<String>,
+    pub period_offset: Option<i32>,
+    pub created_ts: i64,
+    pub read: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HeatmapDay {
     pub date: String,
     pub seconds: i64,

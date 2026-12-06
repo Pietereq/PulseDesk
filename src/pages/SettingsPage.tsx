@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { ACCENT_PRESETS, THEMES } from '../lib/themes';
+import { ShortcutRecorder } from '../components/ShortcutRecorder';
 import type {
   AppSettings,
   AppStatsRow,
@@ -148,14 +149,19 @@ export const SettingsPage: React.FC<Props> = ({
 
   // Universal auto-save helper using latest ref so rapid toggles never overwrite each other
   const autoSave = async (patch: Partial<AppSettings>, message?: string) => {
-    const next: AppSettings = { ...formRef.current, ...patch };
+    const prev = formRef.current;
+    const next: AppSettings = { ...prev, ...patch };
     formRef.current = next;
     setForm(next);
     try {
       await onSaveSettings(next);
       if (message) showToast(message);
     } catch (e) {
+      // Rollback UI state if backend rejected the change (e.g. reserved Windows hotkey)
+      formRef.current = prev;
+      setForm(prev);
       showToast(`Błąd zapisu: ${String(e)}`);
+      throw e;
     }
   };
 
@@ -601,13 +607,20 @@ export const SettingsPage: React.FC<Props> = ({
                   Startuj po cichu zminimalizowany w zasobniku (tray)
                 </label>
 
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-[var(--text-muted)]">Globalny skrót pokaż/ukryj:</span>
-                  <input
+                <div className="flex flex-col gap-1.5 pt-1">
+                  <span className="text-[var(--text)] font-medium">
+                    Globalny skrót pokaż/ukryj (kliknij i naciśnij klawisze):
+                  </span>
+                  <ShortcutRecorder
                     value={form.globalShortcut}
-                    onChange={(e) => setForm({ ...form, globalShortcut: e.target.value })}
-                    onBlur={() => autoSave({ globalShortcut: form.globalShortcut }, 'Zaktualizowano skrót globalny.')}
-                    className="pd-input px-2.5 py-1.5 rounded-lg font-mono w-40"
+                    onChange={async (nextShortcut) => {
+                      await autoSave(
+                        { globalShortcut: nextShortcut },
+                        nextShortcut
+                          ? `Zapisano skrót globalny: ${nextShortcut}`
+                          : 'Wyłączono globalny skrót.'
+                      );
+                    }}
                   />
                 </div>
 

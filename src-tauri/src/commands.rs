@@ -531,6 +531,20 @@ pub fn get_settings(state: State<'_, Arc<AppState>>) -> AppSettings {
 }
 
 #[tauri::command]
+pub fn suspend_global_shortcut(app: AppHandle) {
+    let _ = app.global_shortcut().unregister_all();
+}
+
+#[tauri::command]
+pub fn resume_global_shortcut(app: AppHandle, state: State<'_, Arc<AppState>>) {
+    let shortcut = state.settings.read().global_shortcut.clone();
+    let _ = app.global_shortcut().unregister_all();
+    if !shortcut.trim().is_empty() {
+        let _ = crate::register_toggle_shortcut(&app, &shortcut);
+    }
+}
+
+#[tauri::command]
 pub fn save_settings(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
@@ -546,14 +560,18 @@ pub fn save_settings(
         autostart::set_enabled(settings.autostart_enabled, settings.start_minimized)?;
     }
 
-    // Update global shortcut if changed (rollback on invalid string)
-    if old_shortcut != settings.global_shortcut && !settings.global_shortcut.trim().is_empty() {
+    // Always re-apply global shortcut when changed (also handles clearing to "" or resuming after recorder suspend)
+    let new_sc = settings.global_shortcut.trim().to_string();
+    let old_sc = old_shortcut.trim().to_string();
+    if old_sc != new_sc {
         let _ = app.global_shortcut().unregister_all();
-        if let Err(err) = crate::register_toggle_shortcut(&app, &settings.global_shortcut) {
-            if !old_shortcut.trim().is_empty() {
-                let _ = crate::register_toggle_shortcut(&app, &old_shortcut);
+        if !new_sc.is_empty() {
+            if let Err(err) = crate::register_toggle_shortcut(&app, &new_sc) {
+                if !old_sc.is_empty() {
+                    let _ = crate::register_toggle_shortcut(&app, &old_sc);
+                }
+                return Err(err);
             }
-            return Err(err);
         }
     }
 

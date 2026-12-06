@@ -4,6 +4,17 @@ Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku
 
 ---
 
+## [1.1.2] — Rejestrator skrótów klawiszowych (Click-to-Record) (2026-12-06)
+
+### ✨ Ulepszenia
+
+- **Rejestrator skrótów klawiszowych (`ShortcutRecorder`):**
+  - Zamiast ręcznego wpisywania tekstu w *Ustawienia → Śledzenie i Cele*, wystarczy **kliknąć pole skrótu i nacisnąć wybraną kombinację klawiszy** (np. `Ctrl+Shift+P`, `Alt+Q`, `F9`).
+  - Na czas nagrywania stary globalny skrót jest tymczasowo zawieszany (więc jego wciśnięcie nie chowa okna), a przechwytywanie używa fizycznych kodów klawiszy (`KeyboardEvent.code`, dzięki czemu `Ctrl+Alt+A` działa poprawnie również z polskim układem klawiatury).
+  - Obsługa anulowania (`Esc`), przywracania domyślnego `Ctrl+Shift+Space`, wyłączania skrótu (`X`) oraz automatycznego cofnięcia UI, jeśli dany skrót jest już zajęty przez Windows.
+
+---
+
 ## [1.1.1] — Niezawodność Przypomnień Wellness i Ustawień (2026-12-04)
 
 ### 🐛 Poprawki i ulepszenia

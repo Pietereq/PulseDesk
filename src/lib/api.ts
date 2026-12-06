@@ -139,6 +139,8 @@ export const api = {
   // Settings & Backup
   getSettings: () => invoke<AppSettings>('get_settings'),
   saveSettings: (settings: AppSettings) => invoke<AppSettings>('save_settings', { settings }),
+  suspendGlobalShortcut: () => invoke<void>('suspend_global_shortcut'),
+  resumeGlobalShortcut: () => invoke<void>('resume_global_shortcut'),
   exportCsv: (startDate: string, endDate: string) =>
     invoke<string>('export_csv', { startDate, endDate }),
   backupSqlite: () => invoke<string>('backup_sqlite'),

@@ -1,6 +1,6 @@
 [package]
 name = "pulsedesk"
-version = "1.1.1"
+version = "1.1.2"
 description = "100% lokalny dashboard czasu, gier i zadan na Windows"
 authors = ["Pedro"]
 edition = "2021"

@@ -357,6 +357,8 @@ pub fn run() {
             commands::dismiss_wellness_pill,
             commands::get_settings,
             commands::save_settings,
+            commands::suspend_global_shortcut,
+            commands::resume_global_shortcut,
             commands::export_csv,
             commands::backup_sqlite,
             commands::list_backups,
@@ -379,4 +381,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Błąd podczas uruchamiania aplikacji PulseDesk");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+    use tauri_plugin_global_shortcut::Shortcut;
+
+    #[test]
+    fn shortcut_recorder_formats_parse_in_tauri() {
+        let samples = [
+            "Ctrl+Shift+Space",
+            "Alt+A",
+            "F9",
+            "F12",
+            "Ctrl+Alt+0",
+            "Ctrl+Shift+Up",
+            "Ctrl+Backquote",
+            "Ctrl+Numpad1",
+            "Super+Shift+K",
+        ];
+        for s in samples {
+            assert!(
+                Shortcut::from_str(s).is_ok(),
+                "Shortcut failed to parse: {s}"
+            );
+        }
+    }
 }

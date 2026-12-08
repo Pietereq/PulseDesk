@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Bar,
   BarChart,
@@ -25,7 +25,30 @@ const PERIOD_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
   night: Moon,
 };
 
-export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
+export const TimeOfDayChart: React.FC<Props> = React.memo(({ data, compact = false }) => {
+  const hourlyData = useMemo(
+    () =>
+      data
+        ? data.hourly.map((h) => ({
+            ...h,
+            minutes: Math.round(h.totalSeconds / 60),
+            avgMinutes: Math.round(h.avgSecondsPerDay / 60),
+          }))
+        : [],
+    [data]
+  );
+
+  const weekdayData = useMemo(
+    () =>
+      data
+        ? data.weekdays.map((w) => ({
+            ...w,
+            minutes: Math.round(w.totalSeconds / 60),
+          }))
+        : [],
+    [data]
+  );
+
   if (!data) {
     return (
       <div className="pd-card p-6 text-center text-[var(--text-muted)] text-sm">
@@ -33,17 +56,6 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
       </div>
     );
   }
-
-  const hourlyData = data.hourly.map((h) => ({
-    ...h,
-    minutes: Math.round(h.totalSeconds / 60),
-    avgMinutes: Math.round(h.avgSecondsPerDay / 60),
-  }));
-
-  const weekdayData = data.weekdays.map((w) => ({
-    ...w,
-    minutes: Math.round(w.totalSeconds / 60),
-  }));
 
   const tooltipStyle: React.CSSProperties = {
     background: 'var(--tooltip-bg)',
@@ -173,7 +185,7 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
                     ];
                   }}
                 />
-                <Bar dataKey="minutes" radius={[4, 4, 0, 0]}>
+                <Bar dataKey="minutes" radius={[4, 4, 0, 0]} isAnimationActive={false}>
                   {hourlyData.map((entry) => (
                     <Cell
                       key={entry.hour}
@@ -222,7 +234,13 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
                       props: { payload?: { totalSeconds: number } }
                     ) => [formatDuration(props.payload?.totalSeconds ?? 0), 'Łącznie']}
                   />
-                  <Bar dataKey="minutes" fill="var(--c1)" fillOpacity={0.82} radius={[4, 4, 0, 0]} />
+                  <Bar
+                    dataKey="minutes"
+                    fill="var(--c1)"
+                    fillOpacity={0.82}
+                    radius={[4, 4, 0, 0]}
+                    isAnimationActive={false}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -231,4 +249,4 @@ export const TimeOfDayChart: React.FC<Props> = ({ data, compact = false }) => {
       </div>
     </div>
   );
-};
+});

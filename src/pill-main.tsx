@@ -34,21 +34,32 @@ const WellnessPillApp: React.FC = () => {
     window.addEventListener('focus', onWake);
     document.addEventListener('visibilitychange', onWake);
 
+    let disposed = false;
     const unsubs: (() => void)[] = [];
-    listen<WellnessPillPayload>('wellness:show', (ev) => {
-      setPayload(ev.payload);
-    }).then((u) => unsubs.push(u));
+    const sub = <T,>(event: string, handler: (payload: T) => void) => {
+      listen<T>(event, (ev) => {
+        if (!disposed) handler(ev.payload);
+      }).then((u) => {
+        if (disposed) u();
+        else unsubs.push(u);
+      });
+    };
 
-    listen<AccentThemeEvent>('theme:accent-updated', (ev) => {
-      document.documentElement.style.setProperty('--c1', ev.payload.c1);
-      document.documentElement.style.setProperty('--c2', ev.payload.c2);
-    }).then((u) => unsubs.push(u));
+    sub<WellnessPillPayload>('wellness:show', (payload) => {
+      setPayload(payload);
+    });
 
-    listen<AppSettings>('settings:updated', (ev) => {
-      applyThemeAttributes(ev.payload.theme, ev.payload.density);
-    }).then((u) => unsubs.push(u));
+    sub<AccentThemeEvent>('theme:accent-updated', (payload) => {
+      document.documentElement.style.setProperty('--c1', payload.c1);
+      document.documentElement.style.setProperty('--c2', payload.c2);
+    });
+
+    sub<AppSettings>('settings:updated', (payload) => {
+      applyThemeAttributes(payload.theme, payload.density);
+    });
 
     return () => {
+      disposed = true;
       window.removeEventListener('focus', onWake);
       document.removeEventListener('visibilitychange', onWake);
       unsubs.forEach((u) => u());

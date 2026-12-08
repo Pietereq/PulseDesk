@@ -530,8 +530,8 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                     ls.current_session_seconds = sess_sec;
                     ls.today_total_seconds = today_sec;
 
-                    if tick_count % 2 == 0 {
-                        let _ = app.emit("tracker:live-status", ls.clone());
+                    if tick_count % 2 == 0 && crate::is_window_active(&app, "main") {
+                        let _ = app.emit_to("main", "tracker:live-status", ls.clone());
                     }
 
                     if app_switched || tick_count % 10 == 0 {

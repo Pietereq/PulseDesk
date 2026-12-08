@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   Activity,
   BarChart3,
@@ -43,10 +44,10 @@ const NAV_ITEMS: {
   { id: 'settings', label: 'Ustawienia', icon: Settings },
 ];
 
-export const Sidebar: React.FC<Props> = ({
+export const Sidebar: React.FC<Props> = React.memo(({
   activeTab,
   onSelectTab,
-  liveStatus,
+  liveStatus: initialLiveStatus,
   currentTheme,
   onSelectTheme,
   onTogglePause,
@@ -55,6 +56,28 @@ export const Sidebar: React.FC<Props> = ({
   unreadNotifications,
 }) => {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<LiveStatus | null>(initialLiveStatus);
+
+  useEffect(() => {
+    if (initialLiveStatus) setLiveStatus(initialLiveStatus);
+  }, [initialLiveStatus]);
+
+  // Isolate 2-second live tracker updates inside Sidebar so App & Recharts never re-render
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen<LiveStatus>('tracker:live-status', (ev) => {
+      if (!disposed) setLiveStatus(ev.payload);
+    }).then((u) => {
+      if (disposed) u();
+      else unlisten = u;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   const isPaused = liveStatus?.trackingPaused ?? false;
   const isAfk = liveStatus?.isAfk ?? false;
   const activeThemeMeta = THEMES.find((t) => t.id === currentTheme) ?? THEMES[0];
@@ -260,4 +283,4 @@ export const Sidebar: React.FC<Props> = ({
       </div>
     </aside>
   );
-};
+});

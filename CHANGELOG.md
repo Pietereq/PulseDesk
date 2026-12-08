@@ -4,6 +4,21 @@ Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku
 
 ---
 
+## [1.2.1] — Naprawa wycieku pamięci WebView2 (z ~3,2 GB do ~50–90 MB) i 0% CPU w trayu (2026-12-08)
+
+### 🐛 Krytyczna optymalizacja RAM i CPU
+
+- **Usunięcie wycieku pamięci i CPU w Recharts (`react-smooth`):**
+  - Wyłączono ponowne animacje SVG (`isAnimationActive={false}`) na wykresach w *Przegląd* i *Statystyki*, dodano `React.memo` oraz `useMemo` na tablicach danych wykresów. Wcześniej ponowne renderowanie co 2 s przy ukrytym oknie kumulowało animacje w stercie V8 aż do limitu 3–4 GB RAM.
+- **Odizolowanie licznika na żywo (`tracker:live-status`) od głównego drzewa UI:**
+  - Zdarzenia co 2 s odbiera teraz wyłącznie komponent `Sidebar` — główne wykresy i zakładki przestały się przerenderowywać co 2 sekundy.
+- **Pełne uśpienie UI i blokada IPC, gdy okno jest ukryte w zasobniku (tray):**
+  - Backend Rust (`tracker.rs`, `lib.rs`) wysyła zdarzenia `tracker:live-status` oraz `theme:accent-updated` **wyłącznie do aktywnych, widocznych okien** (`is_window_active` + `emit_to`).
+  - Po schowaniu okna do traya frontend zatrzymuje okresowe odświeżanie (`setInterval`) i zwalnia drzewo wykresów SVG, a po ponownym otwarciu okna natychmiast odświeża wszystkie dane.
+  - Poprawiono czyszczenie asynchronicznych listenerów `listen(...)` w `App.tsx`, `Sidebar.tsx` i `pill-main.tsx`.
+
+---
+
 ## [1.2.0] — PulseDesk Wrapped (Tygodniowy / Miesięczny / Roczny) i Centrum Powiadomień (2026-12-06)
 
 ### ✨ Nowe funkcje

@@ -27,15 +27,26 @@ use crate::models::AccentThemeEvent;
 use crate::state::AppState;
 use crate::windhawk::Rgb;
 
+pub fn is_window_active(app: &AppHandle, label: &str) -> bool {
+    app.get_webview_window(label)
+        .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+        .unwrap_or(false)
+}
+
+pub fn hide_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = app.emit_to("main", "window:visibility", false);
+        let _ = win.hide();
+    }
+}
+
 pub fn toggle_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let visible = win.is_visible().unwrap_or(false);
         if visible {
-            let _ = win.hide();
+            hide_main_window(app);
         } else {
-            let _ = win.unminimize();
-            let _ = win.show();
-            let _ = win.set_focus();
+            show_main_window(app);
         }
     }
 }
@@ -45,6 +56,22 @@ pub fn show_main_window(app: &AppHandle) {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+        let _ = app.emit_to("main", "window:visibility", true);
+        if let Some(st) = app.try_state::<Arc<AppState>>() {
+            let ls = st.live_status.read().clone();
+            let _ = app.emit_to("main", "tracker:live-status", ls.clone());
+            let _ = app.emit_to(
+                "main",
+                "theme:accent-updated",
+                AccentThemeEvent {
+                    c1: ls.accent_c1,
+                    c2: ls.accent_c2,
+                    windhawk_connected: ls.windhawk_connected,
+                    mod_key: ls.windhawk_mod_key,
+                    from_album_art: ls.windhawk_from_art,
+                },
+            );
+        }
     }
 }
 
@@ -104,19 +131,24 @@ fn start_windhawk_watcher(app: AppHandle, state: Arc<AppState>) {
                         ls.windhawk_from_art = wh.from_album_art;
                     }
 
-                    let _ = app.emit(
-                        "theme:accent-updated",
-                        AccentThemeEvent {
-                            c1,
-                            c2,
-                            windhawk_connected: wh.connected,
-                            mod_key: wh.mod_key,
-                            from_album_art: wh.from_album_art,
-                        },
-                    );
+                    let ev = AccentThemeEvent {
+                        c1,
+                        c2,
+                        windhawk_connected: wh.connected,
+                        mod_key: wh.mod_key,
+                        from_album_art: wh.from_album_art,
+                    };
+                    if is_window_active(&app, "main") {
+                        let _ = app.emit_to("main", "theme:accent-updated", ev.clone());
+                    }
+                    if is_window_active(&app, "wellness-pill") {
+                        let _ = app.emit_to("wellness-pill", "theme:accent-updated", ev);
+                    }
                 }
 
-                std::thread::sleep(Duration::from_millis(300));
+                let any_visible =
+                    is_window_active(&app, "main") || is_window_active(&app, "wellness-pill");
+                std::thread::sleep(Duration::from_millis(if any_visible { 300 } else { 1500 }));
             }
         })
         .expect("Failed to spawn windhawk watcher");
@@ -303,6 +335,7 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
+                    let _ = window.app_handle().emit_to("main", "window:visibility", false);
                     let _ = window.hide();
                 } else if window.label() == "wellness-pill" {
                     // Never destroy the overlay window (e.g. via Alt+F4), just hide & reset state

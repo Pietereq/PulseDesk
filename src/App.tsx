@@ -64,6 +64,7 @@ export const App: React.FC = () => {
     kind: WrappedPeriodKind;
     offset: number;
   }>({ open: false, kind: 'weekly', offset: 0 });
+  const [windowHidden, setWindowHidden] = useState<boolean>(() => document.hidden);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
@@ -141,15 +142,28 @@ export const App: React.FC = () => {
   }, [loadMeta, loadKanban, loadNotifications]);
 
   useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
-
-  useEffect(() => {
-    const id = setInterval(() => {
+    if (!windowHidden) {
       loadAnalytics();
-    }, 15000);
+    }
+  }, [loadAnalytics, windowHidden]);
+
+  // Only poll analytics while the window is visible (0 IPC/CPU when minimized to tray)
+  useEffect(() => {
+    if (windowHidden) return;
+    const id = setInterval(() => {
+      if (!document.hidden) {
+        loadAnalytics();
+      }
+    }, 30000);
     return () => clearInterval(id);
-  }, [loadAnalytics]);
+  }, [loadAnalytics, windowHidden]);
+
+  // Track browser visibilitychange alongside Rust window:visibility
+  useEffect(() => {
+    const onVis = () => setWindowHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   // Global keyboard shortcuts: Ctrl+K, Ctrl+1..6, ArrowLeft/Right on Timeline
   useEffect(() => {
@@ -193,58 +207,72 @@ export const App: React.FC = () => {
   }, [activeTab, paletteOpen, selectedAppId]);
 
   useEffect(() => {
+    let disposed = false;
     const unsubs: (() => void)[] = [];
+    const sub = <T,>(event: string, handler: (payload: T) => void) => {
+      listen<T>(event, (ev) => {
+        if (!disposed) handler(ev.payload);
+      }).then((u) => {
+        if (disposed) u();
+        else unsubs.push(u);
+      });
+    };
 
-    listen<LiveStatus>('tracker:live-status', (ev) => {
-      setLiveStatus(ev.payload);
-    }).then((u) => unsubs.push(u));
+    sub<boolean>('window:visibility', (visible) => {
+      setWindowHidden(!visible);
+      if (visible) {
+        loadNotifications();
+      }
+    });
 
-    listen<AccentThemeEvent>('theme:accent-updated', (ev) => {
-      applyAccentVars(ev.payload.c1, ev.payload.c2);
+    // Note: tracker:live-status is handled directly inside Sidebar to avoid re-rendering charts every 2s
+    sub<AccentThemeEvent>('theme:accent-updated', (payload) => {
+      applyAccentVars(payload.c1, payload.c2);
       setLiveStatus((prev) =>
         prev
           ? {
               ...prev,
-              accentC1: ev.payload.c1,
-              accentC2: ev.payload.c2,
-              windhawkConnected: ev.payload.windhawkConnected,
-              windhawkModKey: ev.payload.modKey,
-              windhawkFromArt: ev.payload.fromAlbumArt,
+              accentC1: payload.c1,
+              accentC2: payload.c2,
+              windhawkConnected: payload.windhawkConnected,
+              windhawkModKey: payload.modKey,
+              windhawkFromArt: payload.fromAlbumArt,
             }
           : prev
       );
-    }).then((u) => unsubs.push(u));
+    });
 
-    listen<AppSettings>('settings:updated', (ev) => {
-      setSettings(ev.payload);
-      applyThemeAttributes(ev.payload.theme, ev.payload.density);
-    }).then((u) => unsubs.push(u));
+    sub<AppSettings>('settings:updated', (payload) => {
+      setSettings(payload);
+      applyThemeAttributes(payload.theme, payload.density);
+    });
 
-    listen<UpdateInfo>('updater:available', (ev) => {
-      setUpdateInfo(ev.payload);
+    sub<UpdateInfo>('updater:available', (payload) => {
+      setUpdateInfo(payload);
       setUpdateDismissed(false);
-    }).then((u) => unsubs.push(u));
+    });
 
-    listen<UpdateInfo>('updater:checked', (ev) => {
-      setUpdateInfo(ev.payload);
+    sub<UpdateInfo>('updater:checked', (payload) => {
+      setUpdateInfo(payload);
       setUpdateDismissed(false);
-      if (!ev.payload.updateAvailable) {
+      if (!payload.updateAvailable) {
         setActiveTab('settings');
       }
-    }).then((u) => unsubs.push(u));
+    });
 
-    listen<UpdateProgress>('updater:progress', (ev) => {
-      setUpdateProgress(ev.payload);
-    }).then((u) => unsubs.push(u));
+    sub<UpdateProgress>('updater:progress', (payload) => {
+      setUpdateProgress(payload);
+    });
 
-    listen('tracker:preexisting-scanned', () => {
-      loadAnalytics();
-    }).then((u) => unsubs.push(u));
+    sub('tracker:preexisting-scanned', () => {
+      if (!document.hidden) loadAnalytics();
+    });
 
     return () => {
+      disposed = true;
       unsubs.forEach((u) => u());
     };
-  }, []);
+  }, [loadAnalytics, loadNotifications]);
 
   const handleInstallUpdate = async (info: UpdateInfo) => {
     if (!info.installerUrl) {
@@ -402,7 +430,7 @@ export const App: React.FC = () => {
         )}
 
         <div className="flex-1">
-          {activeTab === 'overview' && (
+          {!windowHidden && activeTab === 'overview' && (
             <OverviewPage
               overview={overview}
               goals={goals}
@@ -415,7 +443,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'timeline' && (
+          {!windowHidden && activeTab === 'timeline' && (
             <TimelinePage
               date={timelineDate}
               onChangeDate={setTimelineDate}
@@ -426,7 +454,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'analytics' && (
+          {!windowHidden && activeTab === 'analytics' && (
             <AnalyticsPage
               startDate={startDate}
               endDate={endDate}
@@ -439,7 +467,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'apps' && (
+          {!windowHidden && activeTab === 'apps' && (
             <AppsLibraryPage
               apps={allApps}
               categories={categories}
@@ -452,7 +480,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'kanban' && (
+          {!windowHidden && activeTab === 'kanban' && (
             <KanbanPage
               columns={kanbanColumns}
               showArchived={showArchivedKanban}
@@ -463,7 +491,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'settings' && settings && (
+          {!windowHidden && activeTab === 'settings' && settings && (
             <SettingsPage
               settings={settings}
               liveStatus={liveStatus}

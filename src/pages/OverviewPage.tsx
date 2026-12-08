@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -40,7 +40,7 @@ interface Props {
   onGoalsChanged: () => Promise<void>;
 }
 
-export const OverviewPage: React.FC<Props> = ({
+export const OverviewPage: React.FC<Props> = React.memo(({
   overview,
   goals,
   kanbanColumns,
@@ -55,6 +55,23 @@ export const OverviewPage: React.FC<Props> = ({
   const [gTargetKey, setGTargetKey] = useState('productivity');
   const [gKind, setGKind] = useState<'min_daily' | 'max_daily'>('min_daily');
   const [gMins, setGMins] = useState(120);
+
+  const dailyChartData = useMemo(
+    () =>
+      overview
+        ? overview.dailySeries.map((d) => ({
+            date: formatDateShort(d.date),
+            rawDate: d.date,
+            Gry: Math.round(d.gamingSeconds / 60),
+            Produktywność: Math.round(d.productivitySeconds / 60),
+            Aplikacje: Math.round(d.appsSeconds / 60),
+            Rozrywka: Math.round(d.entertainmentSeconds / 60),
+            Inne: Math.round(d.otherSeconds / 60),
+            totalSeconds: d.totalSeconds,
+          }))
+        : [],
+    [overview]
+  );
 
   if (!overview) {
     return (
@@ -81,17 +98,6 @@ export const OverviewPage: React.FC<Props> = ({
     setAddingGoal(false);
     await onGoalsChanged();
   };
-
-  const dailyChartData = overview.dailySeries.map((d) => ({
-    date: formatDateShort(d.date),
-    rawDate: d.date,
-    Gry: Math.round(d.gamingSeconds / 60),
-    Produktywność: Math.round(d.productivitySeconds / 60),
-    Aplikacje: Math.round(d.appsSeconds / 60),
-    Rozrywka: Math.round(d.entertainmentSeconds / 60),
-    Inne: Math.round(d.otherSeconds / 60),
-    totalSeconds: d.totalSeconds,
-  }));
 
   const activeTasks = kanbanColumns
     .filter((_, idx) => idx < kanbanColumns.length - 1)
@@ -421,11 +427,11 @@ export const OverviewPage: React.FC<Props> = ({
                     String(name),
                   ]}
                 />
-                <Bar dataKey="Gry" stackId="a" fill="#3b82f6" />
-                <Bar dataKey="Produktywność" stackId="a" fill="#10b981" />
-                <Bar dataKey="Aplikacje" stackId="a" fill="#06b6d4" />
-                <Bar dataKey="Rozrywka" stackId="a" fill="#f59e0b" />
-                <Bar dataKey="Inne" stackId="a" fill="#64748b" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Gry" stackId="a" fill="#3b82f6" isAnimationActive={false} />
+                <Bar dataKey="Produktywność" stackId="a" fill="#10b981" isAnimationActive={false} />
+                <Bar dataKey="Aplikacje" stackId="a" fill="#06b6d4" isAnimationActive={false} />
+                <Bar dataKey="Rozrywka" stackId="a" fill="#f59e0b" isAnimationActive={false} />
+                <Bar dataKey="Inne" stackId="a" fill="#64748b" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -456,6 +462,7 @@ export const OverviewPage: React.FC<Props> = ({
                       outerRadius={75}
                       paddingAngle={2}
                       stroke="none"
+                      isAnimationActive={false}
                     >
                       {overview.byCategory.map((c) => (
                         <Cell key={c.categoryId} fill={c.color} />
@@ -636,4 +643,4 @@ export const OverviewPage: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

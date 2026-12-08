@@ -15,6 +15,7 @@ pub struct WellnessRuntime {
     pub snooze_until: HashMap<i64, i64>,
     pub muted_today_date: Option<String>,
     pub current_pill: Option<WellnessPillPayload>,
+    pub pill_shown_ts: i64,
     pub notified_goals_today: HashMap<i64, String>,
     pub goal_check_counter: u32,
 }
@@ -26,6 +27,7 @@ impl Default for WellnessRuntime {
             snooze_until: HashMap::new(),
             muted_today_date: None,
             current_pill: None,
+            pill_shown_ts: 0,
             notified_goals_today: HashMap::new(),
             goal_check_counter: 0,
         }

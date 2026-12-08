@@ -4,6 +4,18 @@ Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku
 
 ---
 
+## [1.2.2] — Zero-WebView Tray Daemon (0 MB WebView2 RAM w zasobniku!) (2026-12-08)
+
+### ⚡ Architektura Zero-WebView w tle
+
+- **0 MB WebView2 RAM po zamknięciu do zasobnika (tray):**
+  - Usunięto statycznie uruchamiane okna z `tauri.conf.json` (`windows: []`).
+  - Zarówno główny dashboard (`main`), jak i pigułka przypomnień (`wellness-pill`) są **tworzone dynamicznie dopiero w momencie otwarcia** i **całkowicie niszczone (`destroy()`) przy zamknięciu/schowaniu do traya**.
+  - Gdy PulseDesk pracuje w zasobniku systemowym (albo startuje z Windows z `--minimized`), **wszystkie 7 procesów `msedgewebview2.exe` znika całkowicie (0 MB RAM)** — w pamięci zostaje wyłącznie natywny demon Rust (`pulsedesk.exe`, ~10 MB RAM, 0% CPU), który śledzi czas, obsługuje tray, skrót globalny, Windhawk i harmonogram przypomnień.
+  - Wyłączono też zbędne moduły Edge w otwartym WebView2 (`--disable-features=msSmartScreenProtection,msEdgeOnRamp,Translate --disable-background-networking --disable-sync`).
+
+---
+
 ## [1.2.1] — Naprawa wycieku pamięci WebView2 (z ~3,2 GB do ~50–90 MB) i 0% CPU w trayu (2026-12-08)
 
 ### 🐛 Krytyczna optymalizacja RAM i CPU

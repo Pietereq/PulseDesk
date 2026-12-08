@@ -502,7 +502,11 @@ pub fn test_wellness_pill(app: AppHandle, state: State<'_, Arc<AppState>>) {
         icon: "droplets".to_string(),
         active_minutes: 45,
     };
-    state.wellness.lock().current_pill = Some(payload.clone());
+    {
+        let mut rt = state.wellness.lock();
+        rt.current_pill = Some(payload.clone());
+        rt.pill_shown_ts = chrono::Utc::now().timestamp();
+    }
     wellness::show_pill_window(&app, &payload);
 }
 

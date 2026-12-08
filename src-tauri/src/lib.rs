@@ -19,13 +19,16 @@ use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::db::Database;
 use crate::models::AccentThemeEvent;
 use crate::state::AppState;
 use crate::windhawk::Rgb;
+
+const LIGHTWEIGHT_BROWSER_ARGS: &str =
+    "--disable-features=msSmartScreenProtection,msEdgeOnRamp,Translate --disable-background-networking --disable-sync";
 
 pub fn is_window_active(app: &AppHandle, label: &str) -> bool {
     app.get_webview_window(label)
@@ -34,20 +37,22 @@ pub fn is_window_active(app: &AppHandle, label: &str) -> bool {
 }
 
 pub fn hide_main_window(app: &AppHandle) {
+    // Destroy the WebView2 completely when closing to tray -> 0 MB WebView2 RAM!
     if let Some(win) = app.get_webview_window("main") {
-        let _ = app.emit_to("main", "window:visibility", false);
-        let _ = win.hide();
+        let _ = win.destroy();
     }
 }
 
 pub fn toggle_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
-        let visible = win.is_visible().unwrap_or(false);
+        let visible = win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false);
         if visible {
             hide_main_window(app);
         } else {
             show_main_window(app);
         }
+    } else {
+        show_main_window(app);
     }
 }
 
@@ -72,6 +77,36 @@ pub fn show_main_window(app: &AppHandle) {
                 },
             );
         }
+        return;
+    }
+
+    // Create the main dashboard window lazily on demand
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("PulseDesk — Czas, Gry i Zadania")
+        .inner_size(1320.0, 840.0)
+        .min_inner_size(980.0, 660.0)
+        .center()
+        .visible(true)
+        .focused(true)
+        .background_color(tauri::window::Color(9, 11, 16, 255))
+        .additional_browser_args(LIGHTWEIGHT_BROWSER_ARGS);
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone()).unwrap_or_else(|_| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("PulseDesk — Czas, Gry i Zadania")
+                .inner_size(1320.0, 840.0)
+                .min_inner_size(980.0, 660.0)
+                .center()
+                .visible(true)
+                .focused(true)
+                .background_color(tauri::window::Color(9, 11, 16, 255))
+                .additional_browser_args(LIGHTWEIGHT_BROWSER_ARGS)
+        });
+    }
+
+    if let Ok(win) = builder.build() {
+        let _ = win.set_focus();
     }
 }
 
@@ -332,19 +367,16 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
-                    api.prevent_close();
-                    let _ = window.app_handle().emit_to("main", "window:visibility", false);
-                    let _ = window.hide();
-                } else if window.label() == "wellness-pill" {
-                    // Never destroy the overlay window (e.g. via Alt+F4), just hide & reset state
-                    api.prevent_close();
-                    let _ = window.hide();
+            if let WindowEvent::CloseRequested { .. } = event {
+                if window.label() == "wellness-pill" {
                     if let Some(st) = window.try_state::<Arc<AppState>>() {
-                        st.wellness.lock().current_pill = None;
+                        let mut rt = st.wellness.lock();
+                        rt.current_pill = None;
+                        rt.pill_shown_ts = 0;
                     }
                 }
+                // Let both "main" and "wellness-pill" close & destroy cleanly so WebView2 releases 100% RAM!
+                // RunEvent::ExitRequested below keeps the native Rust tray daemon running.
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -416,8 +448,16 @@ pub fn run() {
             commands::download_and_install_update,
             commands::open_external_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("Błąd podczas uruchamiania aplikacji PulseDesk");
+        .build(tauri::generate_context!())
+        .expect("Błąd podczas budowania aplikacji PulseDesk")
+        .run(|_app_handle, event| {
+            // Keep the tiny native Rust tray daemon alive when all WebView2 windows are destroyed
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

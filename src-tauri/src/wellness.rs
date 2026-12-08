@@ -1,21 +1,19 @@
-use std::time::Duration;
-
 use chrono::Local;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 use crate::models::{ReminderCountdown, WellnessPillPayload, WellnessStatus};
 use crate::state::AppState;
+
+const LIGHTWEIGHT_BROWSER_ARGS: &str =
+    "--disable-features=msSmartScreenProtection,msEdgeOnRamp,Translate --disable-background-networking --disable-sync";
 
 pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
     let settings = state.settings.read().clone();
     let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
     let now_ts = chrono::Utc::now().timestamp();
 
-    // Self-heal deadlock: if state thinks a pill is shown, verify the window is actually visible
-    let window_actually_visible = app
-        .get_webview_window("wellness-pill")
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
+    // Self-heal deadlock: if state thinks a pill is shown (>5s ago), verify the window actually exists
+    let window_actually_exists = app.get_webview_window("wellness-pill").is_some();
 
     let mut trigger_payload: Option<WellnessPillPayload> = None;
     let mut should_check_goals = false;
@@ -23,7 +21,10 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
     {
         let mut rt = state.wellness.lock();
 
-        if rt.current_pill.is_some() && !window_actually_visible {
+        if rt.current_pill.is_some()
+            && !window_actually_exists
+            && now_ts - rt.pill_shown_ts > 5
+        {
             rt.current_pill = None;
         }
 
@@ -31,7 +32,7 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
             return;
         }
         if rt.current_pill.is_some() {
-            // Pill is genuinely visible right now; don't stack another one
+            // Pill is genuinely active right now; don't stack another one
             return;
         }
 
@@ -66,6 +67,7 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
                             active_minutes: r.interval_min.max(1),
                         };
                         rt.current_pill = Some(payload.clone());
+                        rt.pill_shown_ts = now_ts;
                         trigger_payload = Some(payload);
                         break;
                     }
@@ -90,6 +92,7 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
                             active_minutes: mins,
                         };
                         rt.current_pill = Some(payload.clone());
+                        rt.pill_shown_ts = now_ts;
                         trigger_payload = Some(payload);
                         break;
                     }
@@ -133,6 +136,7 @@ pub fn tick_wellness(app: &AppHandle, state: &AppState, is_fullscreen: bool) {
                             active_minutes: g.today_seconds / 60,
                         };
                         rt.current_pill = Some(payload.clone());
+                        rt.pill_shown_ts = now_ts;
                         goal_payload = Some(payload);
                         break;
                     }
@@ -216,33 +220,45 @@ pub fn on_reminder_updated(state: &AppState, id: i64, interval_min: i64, enabled
 }
 
 pub fn show_pill_window(app: &AppHandle, payload: &WellnessPillPayload) {
-    if let Some(win) = app.get_webview_window("wellness-pill") {
-        // Position top-center on primary monitor (below Dynamic Island notch area)
-        if let Ok(Some(monitor)) = win.primary_monitor() {
-            let size = monitor.size();
-            let scale = monitor.scale_factor();
-            let pill_w = (472.0 * scale) as i32;
-            let x = ((size.width as i32) - pill_w) / 2;
-            let y = (54.0 * scale) as i32;
-            let _ = win.set_position(PhysicalPosition::new(x, y));
-        }
-        let _ = win.unminimize();
-        let _ = win.set_always_on_top(true);
-        let _ = win.show();
-        let _ = win.emit("wellness:show", payload.clone());
+    // Reuse existing pill window if open, otherwise create on demand (0 MB RAM when idle!)
+    let win = if let Some(existing) = app.get_webview_window("wellness-pill") {
+        existing
+    } else {
+        let builder = WebviewWindowBuilder::new(
+            app,
+            "wellness-pill",
+            WebviewUrl::App("pill.html".into()),
+        )
+        .title("PulseDesk Reminder")
+        .inner_size(472.0, 100.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .visible(false)
+        .additional_browser_args(LIGHTWEIGHT_BROWSER_ARGS);
 
-        // Emit once more after 150ms in case the hidden WebView2 took a moment to wake up
-        let app_clone = app.clone();
-        let payload_clone = payload.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
-            if let Some(w) = app_clone.get_webview_window("wellness-pill") {
-                if w.is_visible().unwrap_or(false) {
-                    let _ = w.emit("wellness:show", payload_clone);
-                }
-            }
-        });
+        match builder.build() {
+            Ok(w) => w,
+            Err(_) => return,
+        }
+    };
+
+    // Position top-center on primary monitor (below Dynamic Island notch area)
+    if let Ok(Some(monitor)) = win.primary_monitor() {
+        let size = monitor.size();
+        let scale = monitor.scale_factor();
+        let pill_w = (472.0 * scale) as i32;
+        let x = ((size.width as i32) - pill_w) / 2;
+        let y = (54.0 * scale) as i32;
+        let _ = win.set_position(PhysicalPosition::new(x, y));
     }
+    let _ = win.unminimize();
+    let _ = win.set_always_on_top(true);
+    let _ = win.show();
+    let _ = win.emit("wellness:show", payload.clone());
 }
 
 pub fn hide_pill_window(app: &AppHandle, state: &AppState, action: &str, reminder_id: i64) {
@@ -250,6 +266,7 @@ pub fn hide_pill_window(app: &AppHandle, state: &AppState, action: &str, reminde
     {
         let mut rt = state.wellness.lock();
         rt.current_pill = None;
+        rt.pill_shown_ts = 0;
         // Ignore test pills (id == 0) for snooze/mute so testing never silences real reminders!
         if reminder_id > 0 {
             match action {
@@ -271,7 +288,8 @@ pub fn hide_pill_window(app: &AppHandle, state: &AppState, action: &str, reminde
             rt.muted_today_date = Some(today_str);
         }
     }
+    // Destroy pill WebView completely so it consumes 0 MB RAM between reminders
     if let Some(win) = app.get_webview_window("wellness-pill") {
-        let _ = win.hide();
+        let _ = win.destroy();
     }
 }

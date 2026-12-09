@@ -4,6 +4,23 @@ Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku
 
 ---
 
+## [1.2.3] — Odświeżony, minimalistyczny interfejs Przeglądu i paska bocznego (2026-12-09)
+
+### 🎨 Design i typografia
+
+- **Nowy system tokenów kolorystycznych i typografii (`theme.css`):**
+  - Zdefiniowano font monospaced `Cascadia Mono / Cascadia Code` dla wszystkich liczników czasu i statystyk.
+  - Dodano stonowane tokeny semantyczne (`--pos`, `--warn`, `--neg`, z oddzielną paletą dla jasnego motywu *Daylight Paper*) oraz neutralną skalę wykresów (`--chart-n1`–`--chart-n4`) dopasowaną automatycznie do każdego motywu.
+  - Dodano spójny focus ring (`:focus-visible`) dla nawigacji klawiaturą.
+- **Odchudzony, spokojniejszy pasek boczny (`Sidebar.tsx`) i nagłówki (`App.tsx`):**
+  - Krótsze, czytelniejsze tytuły zakładek (`Przegląd`, `Oś czasu`, `Statystyki`, `Gry i aplikacje`, `Tablica zadań`, `Ustawienia`) i jednolita wysokość przycisków nawigacji z cieńszymi ikonami (`strokeWidth={1.5}`).
+  - Nowa sekcja *Podsumowania → Wrapped*, ulepszona karta aktywnej sesji (*Teraz / Bezczynność / Wstrzymano* z wyraźnym licznikiem `20px font-mono`) oraz czystszy przełącznik motywów z oznaczeniem połączenia Windhawk.
+- **Przebudowany widok Przeglądu (`OverviewPage.tsx`):**
+  - Wykres *Aktywność dzień po dniu* wyróżnia teraz produktywność kolorem akcentu (`--c1`) na tle neutralnej skali pozostałych aktywności, dzięki czemu od razu widać balans pracy i reszty dnia.
+  - Spokojniejsze karty KPI, poprawna odmiana polskich liczebników (`blok / bloki / bloków`, `dzień / dni`), czystsze paski celów (*Cele na dziś*) oraz listy *Najczęściej używane* i *Otwarte zadania* z subtelnymi liniami podziału.
+
+---
+
 ## [1.2.2] — Zero-WebView Tray Daemon (0 MB WebView2 RAM w zasobniku!) (2026-12-08)
 
 ### ⚡ Architektura Zero-WebView w tle

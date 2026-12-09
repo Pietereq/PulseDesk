@@ -200,8 +200,35 @@
   --radius-card: 14px;
 }
 
+@theme {
+  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+}
+
+/* Neutral chart steps and toned-down semantic colors, resolved per theme */
+:root,
+[data-theme] {
+  --chart-n1: color-mix(in srgb, var(--text) 32%, var(--surface));
+  --chart-n2: color-mix(in srgb, var(--text) 22%, var(--surface));
+  --chart-n3: color-mix(in srgb, var(--text) 15%, var(--surface));
+  --chart-n4: color-mix(in srgb, var(--text) 10%, var(--surface));
+  --pos: #6fbf93;
+  --warn: #d6a75a;
+  --neg: #d98080;
+}
+
+[data-theme="paper"] {
+  --pos: #2f8a5b;
+  --warn: #9a6a12;
+  --neg: #b54848;
+}
+
 * {
   box-sizing: border-box;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c1) 70%, transparent);
+  outline-offset: 2px;
 }
 
 html,

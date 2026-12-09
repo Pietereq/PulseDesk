@@ -361,12 +361,12 @@ export const App: React.FC = () => {
     activeTab === 'overview' || activeTab === 'analytics' || activeTab === 'apps';
 
   const pageTitle: Record<NavTab, string> = {
-    overview: 'Przegląd aktywności',
-    timeline: 'Oś czasu dnia',
-    analytics: 'Statystyki, Heat-mapa i Pory Dnia',
-    apps: 'Biblioteka Gier i Aplikacji',
-    kanban: 'Tablica Zadań',
-    settings: 'Wygląd, Przypomnienia i Ustawienia',
+    overview: 'Przegląd',
+    timeline: 'Oś czasu',
+    analytics: 'Statystyki',
+    apps: 'Gry i aplikacje',
+    kanban: 'Tablica zadań',
+    settings: 'Ustawienia',
   };
 
   return (
@@ -385,13 +385,13 @@ export const App: React.FC = () => {
         unreadNotifications={notifications.filter((n) => !n.read).length}
       />
 
-      <main className="pd-main flex-1 h-full overflow-y-auto relative z-10 p-6 flex flex-col gap-5">
+      <main className="pd-main flex-1 h-full overflow-y-auto relative z-10 px-7 py-6 flex flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-[19px] font-bold tracking-tight text-[var(--text)]">
+          <h1 className="text-[20px] font-medium text-[var(--text)]">
             {pageTitle[activeTab]}
           </h1>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {showDateRangeBar && (
               <DateRangePicker
                 startDate={startDate}

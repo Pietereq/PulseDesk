@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Clock, Edit3, EyeOff, FileText, Flame, GitMerge, History, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
-import type { AppDetailResponse, AppStatsRow, Category } from '../types';
+import type { AppDetailResponse, AppStatsRow, Category, GoalItem } from '../types';
 import { formatDuration, formatTimeClock, sourceBadgeMeta } from '../lib/format';
 import { AppAvatar } from './AppAvatar';
+import { AppLimitAndPrivacy } from './AppLimitAndPrivacy';
 import { TimeOfDayChart } from './TimeOfDayChart';
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
   startDate: string;
   endDate: string;
   categories: Category[];
+  goals: GoalItem[];
   onClose: () => void;
   onUpdated: () => void;
 }
@@ -22,6 +24,7 @@ export const AppDetailModal: React.FC<Props> = ({
   startDate,
   endDate,
   categories,
+  goals,
   onClose,
   onUpdated,
 }) => {
@@ -271,6 +274,15 @@ export const AppDetailModal: React.FC<Props> = ({
             </div>
           </div>
         </div>
+
+        <AppLimitAndPrivacy
+          app={app}
+          goals={goals}
+          onChanged={async () => {
+            await load();
+            onUpdated();
+          }}
+        />
 
         {/* Top Window Titles / Projects Breakdown */}
         {detail.topTitles && detail.topTitles.length > 0 && (

@@ -4,10 +4,13 @@ import type {
   AppNotification,
   AppSettings,
   AppStatsRow,
+  AwayPeriod,
   BackupFileInfo,
   Category,
   CategoryRule,
   DashboardOverview,
+  FocusMode,
+  FocusStatus,
   GameScanResult,
   GoalItem,
   HeatmapDay,
@@ -136,8 +139,15 @@ export const api = {
   unmuteWellnessToday: () => invoke<void>('unmute_wellness_today'),
   testWellnessPill: () => invoke<void>('test_wellness_pill'),
   getCurrentPill: () => invoke<WellnessPillPayload | null>('get_current_pill'),
-  dismissWellnessPill: (action: 'done' | 'snooze' | 'mute_today', reminderId: number) =>
-    invoke<void>('dismiss_wellness_pill', { action, reminderId }),
+  dismissWellnessPill: (
+    action: 'done' | 'snooze' | 'mute_today' | 'open' | 'discard',
+    pill: WellnessPillPayload
+  ) =>
+    invoke<void>('dismiss_wellness_pill', {
+      action,
+      kind: pill.kind,
+      reminderId: pill.reminderId,
+    }),
 
   // Settings & Backup
   getSettings: () => invoke<AppSettings>('get_settings'),
@@ -170,9 +180,23 @@ export const api = {
     source: string;
   }) => invoke<number>('add_custom_app', params),
 
-  // Kanban Timer & Archive (v1.1.0)
-  addKanbanCardTime: (cardId: number, seconds: number) =>
-    invoke<number>('add_kanban_card_time', { cardId, seconds }),
+  // Prywatność i nieobecności
+  setTitlesHidden: (appId: number, hidden: boolean) =>
+    invoke<void>('set_titles_hidden', { appId, hidden }),
+  countOldSessions: (days: number) => invoke<number>('count_old_sessions', { days }),
+  listPendingAway: () => invoke<AwayPeriod[]>('list_pending_away'),
+  takeOpenAway: () => invoke<number | null>('take_open_away'),
+  resolveAway: (id: number, name: string | null, categoryId: number | null) =>
+    invoke<void>('resolve_away', { id, name, categoryId }),
+
+  // Timer skupienia liczony w tle
+  getFocus: () => invoke<FocusStatus | null>('get_focus'),
+  startFocus: (cardId: number, title: string) => invoke<void>('start_focus', { cardId, title }),
+  toggleFocus: () => invoke<void>('toggle_focus'),
+  setFocusMode: (mode: FocusMode) => invoke<void>('set_focus_mode', { mode }),
+  finishFocus: (save: boolean) => invoke<void>('finish_focus', { save }),
+
+  // Archiwum kart
   archiveKanbanCard: (cardId: number, archived: boolean) =>
     invoke<void>('archive_kanban_card', { cardId, archived }),
 
@@ -201,10 +225,7 @@ export const api = {
   // GitHub Updater
   getAppVersion: () => invoke<string>('get_app_version'),
   checkForUpdates: () => invoke<UpdateInfo>('check_for_updates'),
-  downloadAndInstallUpdate: (params: {
-    installerUrl: string;
-    expectedSize: number | null;
-    version: string;
-  }) => invoke<string>('download_and_install_update', params),
+  getPendingUpdate: () => invoke<UpdateInfo | null>('get_pending_update'),
+  downloadAndInstallUpdate: () => invoke<void>('download_and_install_update'),
   openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
 };

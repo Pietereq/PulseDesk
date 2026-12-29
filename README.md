@@ -34,7 +34,7 @@
 ## ✨ Podgląd interfejsu
 
 <div align="center">
-  <img src="docs/images/dashboard-showcase.jpg" alt="Podgląd dashboardu PulseDesk" width="100%" />
+  <img src="docs/images/dashboard.png" alt="Podgląd dashboardu PulseDesk" width="100%" />
 </div>
 
 ---
@@ -43,17 +43,17 @@
 
 | Moduł | Co potrafi |
 | :--- | :--- |
-| ⏱️ **Lekki tracker w tle (Rust + Win32)** | Działa po cichu z zasobnika systemowego (z żywym podglądem czasu w tooltipie tray), wygładza szybkie Alt+Tab, zlicza aplikacje uruchomione przed startem i zapisuje wszystko lokalnie w SQLite (`WAL mode`). |
-| 🧠 **Inteligentne AFK, Focus Score i Cele** | Wykrywa AFK z uwzględnieniem audio (WASAPI), pełnego ekranu i pada (XInput), oblicza **Focus Score (0–100)**, bloki głębokiej pracy oraz śledzi **dzienne cele, limity i passy (Streaks)**. |
+| ⏱️ **Lekki tracker w tle (Rust + Win32)** | Działa po cichu z zasobnika systemowego (z żywym podglądem czasu w tooltipie tray), liczy każdą sekundę dokładnie raz, wygładza szybkie Alt+Tab, zlicza aplikacje uruchomione przed startem i zapisuje wszystko lokalnie w SQLite (`WAL mode`). |
+| 🧠 **Inteligentne AFK, Focus Score i Cele** | Wykrywa AFK z uwzględnieniem audio (WASAPI), pełnego ekranu i pada (XInput), kończy sesję na ostatnim ruchu, po powrocie pyta, co robiłeś, oblicza **Focus Score (0–100)**, bloki głębokiej pracy oraz śledzi **dzienne cele, limity i passy (Streaks)**. |
 | 🎮 **Auto-wykrywanie gier + okładki** | Automatycznie skanuje lokalne manifesty **Steam** (z okładkami z `librarycache`), **Epic Games** i **Riot Games**, obsługuje własne gry/aktywności offline, scalanie duplikatów i wykluczanie aplikacji (np. Rainmeter). |
-| 🌐 **Analiza kart i tytułów okien** | Rozdziela aktywność w Chrome, Edge, Brave, Firefox, Opera, Zen i Vivaldi na konkretne serwisy oraz pokazuje **Top projekty / tytuły okien** dla każdej aplikacji. |
+| 🌐 **Analiza kart i tytułów okien** | Rozdziela aktywność w Chrome, Edge, Brave, Firefox, Opera, Zen i Vivaldi na konkretne serwisy (po tytule albo dokładnie po domenie z [rozszerzenia](extension/README.md)) oraz pokazuje **Top projekty / tytuły okien** dla każdej aplikacji. |
 | 🗂️ **Kategorie, reguły i edycja sesji** | Wbudowane reguły dopasowane do aplikacji na Twoim PC, ręczne dodawanie sesji offline, przycinanie i usuwanie pojedynczych sesji oraz filtr mikro-sesji na dwutorowej Osi czasu dnia. |
 | 📅 **Kalendarz zakresu dat i Pory Dnia** | Wybierz dowolny przedział od–do, analizuj rozkład godzinowy `00:00–23:00`, pory dnia, dni tygodnia, **Oś czasu dnia** (ze skrótami `←` / `→`) oraz **Heat-mapę GitHub-style**. |
-| 📋 **Kanban + Focus / Pomodoro Timer** | Przeciąganie kart Drag & Drop, archiwizacja, wyszukiwarka/filtry, potwierdzanie usuwania kolumn oraz wbudowany **Focus Timer (25m / 50m / Stoper)** zapisujący czas bezpośrednio na kartach. |
+| 📋 **Kanban + Focus / Pomodoro Timer** | Przeciąganie kart Drag & Drop, archiwizacja, wyszukiwarka/filtry, potwierdzanie usuwania kolumn oraz wbudowany **Focus Timer (25m / 50m / Stoper)** zapisujący czas bezpośrednio na kartach. Timer działa także po zamknięciu okna. |
 | ⌨️ **Paleta Komend (`Ctrl+K`) i Auto-Backup** | Szybkie wyszukiwanie aplikacji, zakładek, motywów i akcji pod `Ctrl+K`, skróty `Ctrl+1..6` oraz codzienny automatyczny backup SQLite z bezpiecznym 1-klikowym przywracaniem. |
-| 💧 **Opcjonalna pigułka przypomnień** | Dyskretny, przezroczysty overlay na górze ekranu (*Woda, Przerwa dla oczu 20-20-20, Rozciąganie* oraz alerty limitów dziennych) z trybem ciszy w grach pełnoekranowych. |
+| 💧 **Opcjonalna pigułka przypomnień** | Dyskretny, przezroczysty overlay na górze ekranu (*Woda, Przerwa dla oczu 20-20-20, Rozciąganie* oraz alerty limitów dziennych) z trybem ciszy w grach pełnoekranowych. Limit ustawiony dla konkretnej gry uprzedza 10 min przed końcem także w pełnym ekranie. |
 | 🎨 **6 motywów + Sync z Dynamic Island** | Wybieraj między **Obsidian Pro**, **OLED Carbon**, **Graphite Studio**, **Nordic Slate**, jasnym **Daylight Paper** i **Dynamic Island**, zmieniaj gęstość UI i synchronizuj akcent na żywo z `liveArtColor` z Windhawk. |
-| 🔄 **Wbudowany Auto-Updater (GitHub)** | Automatycznie sprawdza nowe wydania na GitHub Releases, pobiera instalator z paskiem postępu i aktualizuje aplikację jednym kliknięciem. |
+| 🔄 **Wbudowany Auto-Updater (GitHub)** | Automatycznie sprawdza nowe wydania na GitHub Releases, pobiera instalator, sprawdza jego rozmiar i sumę SHA-256, a potem aktualizuje aplikację jednym kliknięciem. |
 
 ---
 
@@ -110,6 +110,8 @@ flowchart LR
 
 PulseDesk nie posiada żadnego backendu w chmurze, nie wymaga konta i nie wysyła żadnych statystyk (jedyne dobrowolne połączenie sieciowe to sprawdzanie publicznego API GitHub Releases pod kątem aktualizacji, które możesz wyłączyć jednym kliknięciem w Ustawieniach).
 
+W **Ustawienia → Prywatność** wyłączysz zapisywanie tytułów okien i ustawisz automatyczne usuwanie starej historii. Tytuły pojedynczej aplikacji ukryjesz w jej szczegółach. Opcjonalne rozszerzenie przeglądarki łączy się tylko z `127.0.0.1`.
+
 | Zasób | Lokalizacja na dysku |
 | :--- | :--- |
 | **Baza danych SQLite** | `%LOCALAPPDATA%\TimeHabitsDashboard\data.db` |
@@ -138,11 +140,21 @@ Gotowe artefakty pojawią się w:
 - `src-tauri\target\release\pulsedesk.exe`
 - `release-artifacts\PulseDesk-<wersja>-Setup.exe`
 
+### Testy
+
+```powershell
+npm run build
+cd src-tauri
+cargo test
+```
+
+Zmienna `PULSEDESK_DATA_DIR` uruchamia program na osobnym folderze danych, bez dotykania Twojej historii.
+
 ### Wydawanie nowej wersji (automatyczne GitHub Actions)
 Wypchnięcie tagu semver uruchamia workflow [`.github/workflows/release.yml`](.github/workflows/release.yml), który automatycznie buduje `pulsedesk.exe` oraz instalator NSIS i publikuje GitHub Release (który natychmiast wykryje wbudowany updater w aplikacji):
 
 ```powershell
-# 1. Zaktualizuj wersję w src-tauri/Cargo.toml, src-tauri/tauri.conf.json, src-tauri/app.rc i package.json
+# 1. Zaktualizuj wersję w src-tauri/Cargo.toml, src-tauri/tauri.conf.json i package.json
 # 2. Wypchnij tag:
 git tag v1.0.1
 git push origin main --tags

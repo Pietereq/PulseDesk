@@ -8,10 +8,11 @@ import type {
   AppNotification,
   AppSettings,
   AppStatsRow,
+  AwayPeriod,
   Category,
   DashboardOverview,
+  FocusStatus,
   GoalItem,
-  KanbanCard,
   KanbanColumn,
   LiveStatus,
   NavTab,
@@ -22,6 +23,7 @@ import type {
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { DateRangePicker } from './components/DateRangePicker';
+import { AwayPrompt } from './components/AwayPrompt';
 import { AppDetailModal } from './components/AppDetailModal';
 import { UpdateBanner } from './components/UpdateBanner';
 import { CommandPalette } from './components/CommandPalette';
@@ -57,7 +59,9 @@ export const App: React.FC = () => {
   const [discoveredGames, setDiscoveredGames] = useState<number>(0);
   const [selectedAppId, setSelectedAppId] = useState<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [focusCard, setFocusCard] = useState<KanbanCard | null>(null);
+  const [focus, setFocus] = useState<FocusStatus | null>(null);
+  const [awayPeriods, setAwayPeriods] = useState<AwayPeriod[]>([]);
+  const [awayHidden, setAwayHidden] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [wrappedState, setWrappedState] = useState<{
     open: boolean;
@@ -123,6 +127,20 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // Pytania o nieobecność; wybrane w pigułce trafia na początek
+  const loadAway = useCallback(async () => {
+    try {
+      const [list, openId] = await Promise.all([api.listPendingAway(), api.takeOpenAway()]);
+      setAwayPeriods([...list].sort((a, b) => Number(b.id === openId) - Number(a.id === openId)));
+      if (openId !== null) {
+        setAwayHidden(false);
+        setActiveTab('overview');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
   const handleOpenWrapped = async (
     kind: WrappedPeriodKind,
     offset = 0,
@@ -139,7 +157,11 @@ export const App: React.FC = () => {
     loadMeta();
     loadKanban();
     loadNotifications();
-  }, [loadMeta, loadKanban, loadNotifications]);
+    loadAway();
+    api.getFocus().then(setFocus);
+    // Zdarzenie o aktualizacji mogło przyjść, gdy okna jeszcze nie było
+    api.getPendingUpdate().then((info) => info && setUpdateInfo(info));
+  }, [loadMeta, loadKanban, loadNotifications, loadAway]);
 
   useEffect(() => {
     if (!windowHidden) {
@@ -247,6 +269,13 @@ export const App: React.FC = () => {
       applyThemeAttributes(payload.theme, payload.density);
     });
 
+    sub<FocusStatus | null>('focus:changed', setFocus);
+
+    sub('away:changed', () => {
+      loadAway();
+      setAwayHidden(false);
+    });
+
     sub<UpdateInfo>('updater:available', (payload) => {
       setUpdateInfo(payload);
       setUpdateDismissed(false);
@@ -272,7 +301,7 @@ export const App: React.FC = () => {
       disposed = true;
       unsubs.forEach((u) => u());
     };
-  }, [loadAnalytics, loadNotifications]);
+  }, [loadAnalytics, loadNotifications, loadAway]);
 
   const handleInstallUpdate = async (info: UpdateInfo) => {
     if (!info.installerUrl) {
@@ -288,11 +317,7 @@ export const App: React.FC = () => {
       stage: 'downloading',
     });
     try {
-      await api.downloadAndInstallUpdate({
-        installerUrl: info.installerUrl,
-        expectedSize: info.installerSize,
-        version: info.latestVersion,
-      });
+      await api.downloadAndInstallUpdate();
     } catch (e) {
       setInstallingUpdate(false);
       setUpdateError(String(e));
@@ -429,6 +454,18 @@ export const App: React.FC = () => {
           />
         )}
 
+        {!awayHidden && awayPeriods.length > 0 && (
+          <AwayPrompt
+            periods={awayPeriods}
+            categories={categories}
+            onDone={async () => {
+              await loadAway();
+              await loadAnalytics();
+            }}
+            onHide={() => setAwayHidden(true)}
+          />
+        )}
+
         <div className="flex-1">
           {!windowHidden && activeTab === 'overview' && (
             <OverviewPage
@@ -486,8 +523,8 @@ export const App: React.FC = () => {
               showArchived={showArchivedKanban}
               onToggleShowArchived={setShowArchivedKanban}
               onRefresh={loadKanban}
-              activeFocusCardId={focusCard?.id ?? null}
-              onStartFocus={(card) => setFocusCard(card)}
+              activeFocusCardId={focus?.cardId ?? null}
+              onStartFocus={(card) => api.startFocus(card.id, card.title).then(loadKanban)}
             />
           )}
 
@@ -532,22 +569,13 @@ export const App: React.FC = () => {
           startDate={startDate}
           endDate={endDate}
           categories={categories}
+          goals={goals}
           onClose={() => setSelectedAppId(null)}
           onUpdated={loadAnalytics}
         />
       )}
 
-      {focusCard && (
-        <FocusTimerBar
-          card={focusCard}
-          onFinishAndSave={async (cardId, elapsedSeconds) => {
-            await api.addKanbanCardTime(cardId, elapsedSeconds);
-            setFocusCard(null);
-            await loadKanban();
-          }}
-          onCancel={() => setFocusCard(null)}
-        />
-      )}
+      {focus && <FocusTimerBar focus={focus} onSaved={loadKanban} />}
 
       <CommandPalette
         open={paletteOpen}

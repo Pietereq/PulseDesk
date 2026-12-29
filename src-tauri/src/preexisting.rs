@@ -264,6 +264,7 @@ pub fn scan_and_record_preexisting(state: &AppState) -> PreexistingScanResult {
             &exe_name,
             Some(&exe_path),
             &title,
+            None,
             &catalog,
             &rules,
             &state.db,
@@ -310,6 +311,7 @@ pub fn scan_and_record_preexisting(state: &AppState) -> PreexistingScanResult {
             &exe_name,
             Some(&exe_path),
             "",
+            None,
             &catalog,
             &rules,
             &state.db,
@@ -374,7 +376,8 @@ pub fn scan_and_record_preexisting(state: &AppState) -> PreexistingScanResult {
             continue;
         }
 
-        let title = if cand.window_title.is_empty() {
+        let hide = !state.settings.read().store_window_titles || state.db.titles_hidden(app_id);
+        let title = if hide || cand.window_title.is_empty() {
             format!("{} (uruchomione przed startem)", resolved_name)
         } else {
             cand.window_title

@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "PulseDesk: aktywna karta",
+  "version": "1.0.0",
+  "description": "Przekazuje domenę i tytuł aktywnej karty do PulseDesk na tym komputerze.",
+  "permissions": [
+    "tabs",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "incognito": "not_allowed",
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pulsedesk@pietereq.github.io",
+      "strict_min_version": "121.0"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'"
+  }
+}

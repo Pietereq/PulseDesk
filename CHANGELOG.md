@@ -4,6 +4,48 @@ Wszystkie istotne zmiany w projekcie **PulseDesk** są dokumentowane w tym pliku
 
 ---
 
+## [1.3.0] — Dokładny czas, prywatność i limity gier (2026-12-29)
+
+Największa zmiana dotyczy tego, co w PulseDesk najważniejsze: **czas jest teraz liczony dokładnie**. Do tego dochodzi pytanie „Co robiłeś?” po powrocie do komputera, limity dla konkretnych gier i więcej kontroli nad prywatnością.
+
+### ✨ Nowości
+
+- **„Co robiłeś?” po powrocie:** po dłuższej nieobecności PulseDesk zapyta, co robiłeś. Możesz dopisać spotkanie, naukę lub telefon albo odrzucić ten czas. Próg ustawisz w *Ustawienia → Śledzenie*.
+- **Limity dla konkretnych gier i aplikacji:** ustawisz je w szczegółach aplikacji. Ostrzeżenie z dźwiękiem pojawia się 10 minut przed końcem i po przekroczeniu limitu, także w trybie pełnoekranowym.
+- **Zakładka „Nieprzypisane”:** pokazuje aplikacje bez kategorii. Jedno kliknięcie porządkuje też ich dotychczasową historię.
+- **Prywatność:** możesz wyłączyć zapisywanie tytułów okien, dla wszystkich aplikacji lub tylko wybranych, oraz włączyć automatyczne usuwanie starej historii.
+- **Rozszerzenie przeglądarki (opcjonalne):** rozpoznaje strony po domenie zamiast po tytule karty i łączy się tylko z Twoim komputerem. Domyślnie wyłączone, [instrukcja instalacji](https://github.com/Pietereq/PulseDesk/blob/main/extension/README.md).
+
+### ⏱️ Dokładniejszy pomiar czasu
+
+- **Koniec z czasem naliczanym na pulpicie:** pulpit Windows nie jest już traktowany jak pełny ekran, więc nie blokuje wykrywania AFK.
+- **Sesja kończy się na ostatnim ruchu**, a nie dopiero po upływie progu AFK. Czas uśpienia komputera się nie liczy.
+- **Każda sekunda liczy się raz:** sumy na Przeglądzie, w kategoriach, rankingu i celach są ze sobą zgodne, także dla starszej historii.
+- **Aplikacje w tle** widać na osi czasu, ale nie zawyżają aktywnego użycia.
+- **„Top projekty”** liczą czas każdego tytułu okna osobno.
+
+### 🐛 Naprawione
+
+- **Focus Timer** działa po zamknięciu okna i daje znać, gdy czas minie. Po ponownym uruchomieniu programu wraca wstrzymany.
+- **Aktualizacje:** przed instalacją sprawdzany jest rozmiar i suma SHA-256 pliku, a informacja o nowej wersji czeka na otwarcie okna.
+- **Przywracanie kopii:** gdy się nie powiedzie, dotychczasowe dane zostają na miejscu.
+- **Codzienna kopia zapasowa** powstaje też wtedy, gdy program działa bez przerwy przez wiele dni.
+- **Rozpoznawanie stron:** przypadkowe słowo w tytule karty nie przypisuje już strony do złego serwisu.
+
+### 🔧 Dla programistów
+
+- Podzielono `db.rs` i `SettingsPage.tsx` na mniejsze moduły, a logikę sesji wydzielono do `session_engine.rs`.
+- Przybyło testów (z 7 do 45). Uruchamiają się przy każdym wypchnięciu i przed każdym wydaniem.
+- Zmienna `PULSEDESK_DATA_DIR` uruchamia program na osobnym folderze danych.
+
+### 📦 Przed aktualizacją
+
+- Baza danych dostosuje się sama przy pierwszym uruchomieniu, a historia zostaje.
+- Sumy za poprzednie dni mogą być **niższe niż wcześniej**, bo nakładające się sesje nie liczą się już podwójnie.
+- Czasu, który starsze wersje naliczyły podczas nieobecności, nie da się odjąć automatycznie.
+
+---
+
 ## [1.2.3] — Odświeżony, minimalistyczny interfejs Przeglądu i paska bocznego (2026-12-09)
 
 ### 🎨 Design i typografia

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { listen } from '@tauri-apps/api/event';
-import { Activity, Bell, Check, Clock, Droplets, Eye, VolumeX } from 'lucide-react';
+import { Activity, Bell, Check, Clock, Droplets, Eye, Timer, VolumeX } from 'lucide-react';
 import { api } from './lib/api';
 import { applyThemeAttributes } from './lib/themes';
 import type { AccentThemeEvent, AppSettings, WellnessPillPayload } from './types';
@@ -12,6 +12,8 @@ const PILL_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
   eye: Eye,
   activity: Activity,
   bell: Bell,
+  clock: Clock,
+  timer: Timer,
 };
 
 const WellnessPillApp: React.FC = () => {
@@ -70,8 +72,8 @@ const WellnessPillApp: React.FC = () => {
 
   const Icon = PILL_ICONS[payload.icon] ?? Bell;
 
-  const act = (action: 'done' | 'snooze' | 'mute_today') => {
-    api.dismissWellnessPill(action, payload.reminderId);
+  const act = (action: Parameters<typeof api.dismissWellnessPill>[0]) => {
+    api.dismissWellnessPill(action, payload);
     setPayload(null);
   };
 
@@ -100,27 +102,46 @@ const WellnessPillApp: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            onClick={() => act('done')}
-            title="Zrobione"
-            className="p-2 rounded-xl accent-bg text-white cursor-pointer"
-          >
-            <Check className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => act('snooze')}
-            title="Przypomnij za 10 min"
-            className="pd-btn p-2 rounded-xl cursor-pointer"
-          >
-            <Clock className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => act('mute_today')}
-            title="Wycisz na dziś"
-            className="pd-btn p-2 rounded-xl hover:text-rose-500 cursor-pointer"
-          >
-            <VolumeX className="w-3.5 h-3.5" />
-          </button>
+          {payload.kind === 'away' || payload.kind === 'focus' ? (
+            <>
+              <button
+                onClick={() => act('open')}
+                className="px-3 py-1.5 rounded-xl accent-bg text-white text-[12px] font-semibold cursor-pointer"
+              >
+                {payload.kind === 'away' ? 'Dopisz' : 'Otwórz'}
+              </button>
+              <button
+                onClick={() => act(payload.kind === 'away' ? 'discard' : 'done')}
+                className="pd-btn px-3 py-1.5 rounded-xl text-[12px] font-medium cursor-pointer"
+              >
+                {payload.kind === 'away' ? 'Odrzuć' : 'Zamknij'}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => act('done')}
+                title={payload.kind === 'goal' ? 'Zamknij' : 'Zrobione'}
+                className="p-2 rounded-xl accent-bg text-white cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => act('snooze')}
+                title="Przypomnij za 10 min"
+                className="pd-btn p-2 rounded-xl cursor-pointer"
+              >
+                <Clock className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => act('mute_today')}
+                title={payload.kind === 'goal' ? 'Wycisz ten cel na dziś' : 'Wycisz na dziś'}
+                className="pd-btn p-2 rounded-xl hover:text-rose-500 cursor-pointer"
+              >
+                <VolumeX className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

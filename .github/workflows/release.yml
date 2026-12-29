@@ -30,6 +30,10 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Run tests
+        working-directory: src-tauri
+        run: cargo test
+
       - name: Build Rust + Tauri release binary
         working-directory: src-tauri
         run: cargo build --release

@@ -2,17 +2,19 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
 use std::process::Command;
 use std::ptr;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows_sys::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
     WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
     WinHttpSendRequest, WinHttpSetOption, URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-    WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS,
+    WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
     WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
 
@@ -33,6 +35,8 @@ pub struct UpdateInfo {
     pub installer_url: Option<String>,
     pub installer_name: Option<String>,
     pub installer_size: Option<u64>,
+    /// Suma SHA-256 podana przez GitHub.
+    pub installer_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +64,7 @@ struct GhAsset {
     name: String,
     browser_download_url: String,
     size: u64,
+    digest: Option<String>,
 }
 
 fn to_wide_null(s: &str) -> Vec<u16> {
@@ -160,7 +165,7 @@ fn http_get_to_writer<W: Write, F: FnMut(u64, u64)>(
             return Err("WinHttpOpen nie powiodło się".into());
         }
 
-        let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
         WinHttpSetOption(
             h_session,
             WINHTTP_OPTION_REDIRECT_POLICY,
@@ -235,10 +240,12 @@ fn http_get_to_writer<W: Write, F: FnMut(u64, u64)>(
 
         let mut downloaded: u64 = 0;
         let mut buf = vec![0u8; 32 * 1024];
+        let mut failure: Option<String> = None;
 
         loop {
             let mut avail: u32 = 0;
             if WinHttpQueryDataAvailable(h_request, &mut avail) == 0 {
+                failure = Some("Połączenie przerwane w trakcie pobierania".into());
                 break;
             }
             if avail == 0 {
@@ -246,14 +253,17 @@ fn http_get_to_writer<W: Write, F: FnMut(u64, u64)>(
             }
             let to_read = (avail as usize).min(buf.len()) as u32;
             let mut read: u32 = 0;
-            if WinHttpReadData(h_request, buf.as_mut_ptr() as *mut _, to_read, &mut read) == 0
-                || read == 0
-            {
+            if WinHttpReadData(h_request, buf.as_mut_ptr() as *mut _, to_read, &mut read) == 0 {
+                failure = Some("Połączenie przerwane w trakcie pobierania".into());
                 break;
             }
-            writer
-                .write_all(&buf[..read as usize])
-                .map_err(|e| format!("Błąd zapisu pobieranego pliku: {e}"))?;
+            if read == 0 {
+                break;
+            }
+            if let Err(e) = writer.write_all(&buf[..read as usize]) {
+                failure = Some(format!("Błąd zapisu pobieranego pliku: {e}"));
+                break;
+            }
             downloaded += read as u64;
             on_progress(downloaded, total_bytes);
         }
@@ -262,7 +272,10 @@ fn http_get_to_writer<W: Write, F: FnMut(u64, u64)>(
         WinHttpCloseHandle(h_connect);
         WinHttpCloseHandle(h_session);
 
-        Ok(status_code)
+        if failure.is_none() && total_bytes > 0 && downloaded != total_bytes {
+            failure = Some("Pobrano niepełny plik".into());
+        }
+        failure.map_or(Ok(status_code), Err)
     }
 }
 
@@ -285,6 +298,7 @@ pub fn check_latest_release() -> Result<UpdateInfo, String> {
             installer_url: None,
             installer_name: None,
             installer_size: None,
+            installer_sha256: None,
         });
     }
 
@@ -325,95 +339,124 @@ pub fn check_latest_release() -> Result<UpdateInfo, String> {
         installer_url: installer.map(|a| a.browser_download_url.clone()),
         installer_name: installer.map(|a| a.name.clone()),
         installer_size: installer.map(|a| a.size),
+        installer_sha256: installer.and_then(|a| parse_digest(a.digest.as_deref()?)),
     })
 }
 
-pub fn download_and_launch_installer(
-    app: &AppHandle,
-    installer_url: &str,
-    expected_size: Option<u64>,
-    version: &str,
-) -> Result<PathBuf, String> {
-    let safe_ver: String = version
+/// GitHub podaje sumę jako `sha256:<hex>`.
+fn parse_digest(raw: &str) -> Option<String> {
+    let hex = raw.strip_prefix("sha256:")?.to_lowercase();
+    (hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())).then_some(hex)
+}
+
+/// Liczy sumę w trakcie zapisu.
+struct HashingWriter<W: Write> {
+    inner: W,
+    hash: Sha256,
+    written: u64,
+}
+
+impl<W: Write> Write for HashingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.hash.update(&buf[..n]);
+        self.written += n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn verify(written: u64, sha256: &str, size: Option<u64>, expected: &str) -> Result<(), String> {
+    if size.is_some_and(|s| s != written) {
+        return Err("Pobrany plik ma zły rozmiar, więc go nie uruchomiono. Spróbuj ponownie.".into());
+    }
+    if sha256 != expected {
+        return Err("Suma kontrolna instalatora się nie zgadza, więc go nie uruchomiono.".into());
+    }
+    Ok(())
+}
+
+pub fn download_and_launch_installer(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
+    let url = info.installer_url.as_deref().ok_or("To wydanie nie ma instalatora.")?;
+    if !url.starts_with("https://github.com/") {
+        return Err("Instalator pochodzi spoza GitHuba, więc go nie pobrano.".into());
+    }
+    let expected = info
+        .installer_sha256
+        .as_deref()
+        .ok_or("GitHub nie podał sumy kontrolnej. Pobierz tę wersję ręcznie ze strony wydania.")?;
+    let safe_ver: String = info
+        .latest_version
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' })
         .collect();
     let dest = std::env::temp_dir().join(format!("PulseDesk-Setup-v{safe_ver}.exe"));
 
-    {
-        let mut file = File::create(&dest)
-            .map_err(|e| format!("Nie udało się utworzyć pliku instalatora: {e}"))?;
-        let mut last_pct: u8 = 255;
-
-        let status = http_get_to_writer(
-            installer_url,
-            "application/octet-stream",
-            &mut file,
-            |downloaded, header_total| {
-                let total = if header_total > 0 {
-                    header_total
-                } else {
-                    expected_size.unwrap_or(0)
-                };
-                let pct = if total > 0 {
-                    ((downloaded * 100) / total).min(100) as u8
-                } else {
-                    0
-                };
-                if pct != last_pct {
-                    last_pct = pct;
-                    let _ = app.emit(
-                        "updater:progress",
-                        UpdateProgress {
-                            downloaded_bytes: downloaded,
-                            total_bytes: total,
-                            percent: pct,
-                            stage: "downloading".to_string(),
-                        },
-                    );
-                }
+    let progress = |downloaded: u64, total: u64, percent: u8, stage: &str| {
+        let _ = app.emit(
+            "updater:progress",
+            UpdateProgress {
+                downloaded_bytes: downloaded,
+                total_bytes: total,
+                percent,
+                stage: stage.to_string(),
             },
-        )?;
+        );
+    };
 
+    let result = (|| {
+        let file = File::create(&dest).map_err(|e| format!("Nie udało się utworzyć pliku instalatora: {e}"))?;
+        let mut out = HashingWriter { inner: file, hash: Sha256::new(), written: 0 };
+        let mut last_pct = 255u8;
+        let status = http_get_to_writer(url, "application/octet-stream", &mut out, |done, header_total| {
+            let total = if header_total > 0 { header_total } else { info.installer_size.unwrap_or(0) };
+            let pct = (done * 100).checked_div(total).unwrap_or(0).min(100) as u8;
+            if pct != last_pct {
+                last_pct = pct;
+                progress(done, total, pct, "downloading");
+            }
+        })?;
         if status != 200 {
-            let _ = std::fs::remove_file(&dest);
             return Err(format!("Nie udało się pobrać instalatora (HTTP {status})"));
         }
-        file.flush().map_err(|e| e.to_string())?;
+        out.flush().map_err(|e| e.to_string())?;
+        let hex: String = out.hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        verify(out.written, &hex, info.installer_size, expected)
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&dest);
+        return Err(e);
     }
 
-    let _ = app.emit(
-        "updater:progress",
-        UpdateProgress {
-            downloaded_bytes: expected_size.unwrap_or(0),
-            total_bytes: expected_size.unwrap_or(0),
-            percent: 100,
-            stage: "launching".to_string(),
-        },
-    );
-
+    let size = info.installer_size.unwrap_or(0);
+    progress(size, size, 100, "launching");
     Command::new(&dest)
         .spawn()
         .map_err(|e| format!("Nie udało się uruchomić pobranego instalatora: {e}"))?;
 
-    // Give the installer a moment to start, then exit cleanly so it can replace pulsedesk.exe
-    let app_clone = app.clone();
+    // Instalator potrzebuje chwili na start, potem musi móc podmienić pulsedesk.exe
+    let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(700));
-        app_clone.exit(0);
+        app.exit(0);
     });
-
-    Ok(dest)
+    Ok(())
 }
 
+/// Otwiera adres bez pośrednictwa cmd, który wykonałby znaki `&` i `|` z adresu.
 pub fn open_external_url(url: &str) -> Result<(), String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("Dozwolone są tylko adresy http/https".into());
     }
-    Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn()
-        .map_err(|e| format!("Nie udało się otworzyć przeglądarki: {e}"))?;
+    let (verb, target) = (to_wide_null("open"), to_wide_null(url));
+    let code = unsafe {
+        ShellExecuteW(ptr::null_mut(), verb.as_ptr(), target.as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL)
+    };
+    if code as isize <= 32 {
+        return Err("Nie udało się otworzyć przeglądarki".into());
+    }
     Ok(())
 }
 
@@ -428,5 +471,24 @@ mod tests {
         assert!(is_newer_version("v2.0.0", "1.9.9"));
         assert!(!is_newer_version("1.0.0", "1.0.0"));
         assert!(!is_newer_version("0.9.9", "1.0.0"));
+    }
+
+    #[test]
+    fn digest_must_be_full_sha256() {
+        let hex = "ab".repeat(32);
+        assert_eq!(parse_digest(&format!("sha256:{hex}")), Some(hex));
+        assert_eq!(parse_digest("sha256:abcd"), None);
+        assert_eq!(parse_digest("md5:abcd"), None);
+    }
+
+    #[test]
+    fn truncated_or_changed_installer_is_rejected() {
+        let mut w = HashingWriter { inner: Vec::new(), hash: Sha256::new(), written: 0 };
+        w.write_all(b"abc").unwrap();
+        let hex: String = w.hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let good = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(verify(w.written, &hex, Some(3), good).is_ok());
+        assert!(verify(w.written, &hex, Some(4), good).is_err());
+        assert!(verify(w.written, &hex, Some(3), &"0".repeat(64)).is_err());
     }
 }

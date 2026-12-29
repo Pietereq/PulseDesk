@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::Ordering;
@@ -29,8 +28,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::classifier;
 use crate::games::GameCatalog;
 use crate::icons;
+use crate::session_engine::{Activity, Observed, Presence, SessionEngine, Tick};
 use crate::state::AppState;
-use crate::wellness;
+use crate::{focus, wellness};
+
+/// Dźwięk sprawdzamy dopiero po chwili bezczynności, bo pytanie WASAPI co sekundę jest zbędne.
+const AUDIO_CHECK_IDLE_SEC: i64 = 5;
 
 #[derive(Debug, Clone)]
 struct ForegroundWindowInfo {
@@ -38,31 +41,6 @@ struct ForegroundWindowInfo {
     exe_path: Option<String>,
     window_title: String,
     is_fullscreen: bool,
-}
-
-struct ActiveSession {
-    session_id: i64,
-    app_id: i64,
-    app_key: String,
-    display_name: String,
-    category_name: String,
-    category_color: String,
-    source: String,
-    window_title: String,
-    start_ts: i64,
-    last_flushed_ts: i64,
-    is_fullscreen: bool,
-}
-
-struct ClosedSession {
-    session_id: i64,
-    app_id: i64,
-    display_name: String,
-    category_name: String,
-    category_color: String,
-    source: String,
-    start_ts: i64,
-    closed_ts: i64,
 }
 
 fn format_tray_dur(sec: i64) -> String {
@@ -181,27 +159,14 @@ fn read_foreground_window() -> Option<ForegroundWindowInfo> {
             return None;
         }
 
-        // Fullscreen check (ignore normal maximized desktop windows via IsZoomed == 0,
-        // so auto-hide / Windhawk taskbars don't falsely mark Chrome/VS Code as fullscreen)
-        let mut is_fullscreen = false;
-        let is_maximized = IsZoomed(hwnd) != 0;
         let mut wrect: RECT = std::mem::zeroed();
-        if !is_maximized && GetWindowRect(hwnd, &mut wrect) != 0 {
-            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-            if !hmon.is_null() {
-                let mut mi: MONITORINFO = std::mem::zeroed();
-                mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-                if GetMonitorInfoW(hmon, &mut mi) != 0 {
-                    let mw = mi.rcMonitor.right - mi.rcMonitor.left;
-                    let mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
-                    let ww = wrect.right - wrect.left;
-                    let wh = wrect.bottom - wrect.top;
-                    if ww >= mw - 2 && wh >= mh - 2 && mw > 0 && mh > 0 {
-                        is_fullscreen = true;
-                    }
-                }
-            }
-        }
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let is_fullscreen = GetWindowRect(hwnd, &mut wrect) != 0
+            && !hmon.is_null()
+            && GetMonitorInfoW(hmon, &mut mi) != 0
+            && covers_monitor(&exe_name, IsZoomed(hwnd) != 0, &wrect, &mi.rcMonitor);
 
         Some(ForegroundWindowInfo {
             exe_name,
@@ -210,6 +175,18 @@ fn read_foreground_window() -> Option<ForegroundWindowInfo> {
             is_fullscreen,
         })
     }
+}
+
+/// Pełny ekran gry lub filmu. Zmaksymalizowane okno i pulpit (też okno Eksploratora
+/// na cały monitor) się nie liczą, bo wyłączałyby wykrywanie AFK.
+fn covers_monitor(exe: &str, maximized: bool, win: &RECT, mon: &RECT) -> bool {
+    let (mw, mh) = (mon.right - mon.left, mon.bottom - mon.top);
+    !maximized
+        && !exe.eq_ignore_ascii_case("explorer.exe")
+        && mw > 0
+        && mh > 0
+        && win.right - win.left >= mw - 2
+        && win.bottom - win.top >= mh - 2
 }
 
 fn should_skip_system_shell(exe_lower: &str, title: &str) -> bool {
@@ -228,49 +205,12 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
             }
 
             let mut rules = state.db.list_rules().unwrap_or_default();
-            let mut active: Option<ActiveSession> = None;
-            let mut recent_closed: HashMap<String, ClosedSession> = HashMap::new();
+            let mut engine = SessionEngine::default();
+            let mut presence = Presence::default();
             let mut gamepad_packets = [0u32; 4];
-            let mut last_gamepad_ts: i64 = 0;
             let mut tick_count: u64 = 0;
-            let mut cached_today_base: i64 = state.db.get_today_total_seconds();
+            let mut saved_today: i64 = state.db.get_today_total_seconds();
             let mut last_tray_text = String::new();
-
-            // Helper closure to close/finalize an active session with <2s flicker drop & merge cache
-            let finalize_session = |sess: ActiveSession,
-                                    now_ts: i64,
-                                    keep_for_merge: bool,
-                                    recent_closed: &mut HashMap<String, ClosedSession>,
-                                    db: &crate::db::Database| {
-                let dur = now_ts - sess.start_ts;
-                if dur < 2 {
-                    // Drop accidental <2s Alt+Tab flicker
-                    let _ = db.delete_session(sess.session_id);
-                } else {
-                    let _ = db.update_session_end(
-                        sess.session_id,
-                        sess.app_id,
-                        now_ts,
-                        &sess.window_title,
-                        sess.is_fullscreen,
-                    );
-                    if keep_for_merge {
-                        recent_closed.insert(
-                            sess.app_key,
-                            ClosedSession {
-                                session_id: sess.session_id,
-                                app_id: sess.app_id,
-                                display_name: sess.display_name,
-                                category_name: sess.category_name,
-                                category_color: sess.category_color,
-                                source: sess.source,
-                                start_ts: sess.start_ts,
-                                closed_ts: now_ts,
-                            },
-                        );
-                    }
-                }
-            };
 
             loop {
                 std::thread::sleep(Duration::from_secs(1));
@@ -281,276 +221,172 @@ pub fn start_tracker_thread(app: AppHandle, state: Arc<AppState>) {
                     rules = state.db.list_rules().unwrap_or_default();
                 }
 
-                // Re-scan installed games every 15 minutes
+                // Skan gier czyta dużo plików, więc nie może wstrzymywać odczytów co sekundę
                 if tick_count % 900 == 0 {
-                    let fresh = GameCatalog::scan(&state.assets_dir);
-                    *state.catalog.write() = fresh;
+                    let st = state.clone();
+                    std::thread::spawn(move || {
+                        let fresh = GameCatalog::scan(&st.assets_dir);
+                        *st.catalog.write() = fresh;
+                    });
                 }
 
-                let now_ts = chrono::Utc::now().timestamp();
+                let now = chrono::Utc::now().timestamp();
                 let settings = state.settings.read().clone();
-                let merge_gap = settings.merge_gap_sec.clamp(0, 300);
+                let fg = read_foreground_window();
+                let fullscreen = fg.as_ref().is_some_and(|f| f.is_fullscreen);
 
-                // Evict stale closed sessions beyond merge_gap
-                recent_closed.retain(|_, c| now_ts - c.closed_ts <= merge_gap.max(1));
+                let threshold = settings.afk_threshold_sec.max(1) as i64;
+                let idle = get_idle_seconds() as i64;
+                let present = is_gamepad_active(&mut gamepad_packets)
+                    || (settings.ignore_afk_on_fullscreen && fullscreen)
+                    || (settings.ignore_afk_on_audio && idle >= AUDIO_CHECK_IDLE_SEC && is_system_audio_playing());
+                presence.update(now, idle, present);
 
-                // Periodic baseline refresh for accurate midnight rollover
-                if tick_count % 30 == 0 {
-                    cached_today_base = state.db.get_today_total_seconds();
-                }
-
-                // Handle manual pause
-                if state.is_paused() {
-                    if let Some(sess) = active.take() {
-                        finalize_session(sess, now_ts, false, &mut recent_closed, &state.db);
-                        cached_today_base = state.db.get_today_total_seconds();
-                    }
-                    recent_closed.clear();
-                    {
-                        let mut ls = state.live_status.write();
-                        ls.tracking_paused = true;
-                        ls.is_afk = false;
-                        ls.current_session_seconds = 0;
-                        ls.today_total_seconds = cached_today_base;
-                    }
-                    let tip = format!(
-                        "PulseDesk • Wstrzymane • Dzisiaj: {}",
-                        format_tray_dur(cached_today_base)
-                    );
-                    if tip != last_tray_text {
-                        update_tray_tooltip(&app, &tip);
-                        last_tray_text = tip;
-                    }
-                    continue;
-                }
-
-                let fg_opt = read_foreground_window();
-                let is_fullscreen = fg_opt.as_ref().map(|f| f.is_fullscreen).unwrap_or(false);
-
-                // Gamepad activity resets idle
-                if is_gamepad_active(&mut gamepad_packets) {
-                    last_gamepad_ts = now_ts;
-                }
-
-                // Smart AFK detection
-                let raw_idle_sec = get_idle_seconds();
-                let gamepad_recent = (now_ts - last_gamepad_ts) < settings.afk_threshold_sec as i64;
-                let mut is_afk = raw_idle_sec >= settings.afk_threshold_sec && !gamepad_recent;
-
-                if is_afk && settings.ignore_afk_on_fullscreen && is_fullscreen {
-                    is_afk = false;
-                }
-                if is_afk && settings.ignore_afk_on_audio && is_system_audio_playing() {
-                    is_afk = false;
-                }
-
-                // Check if screen is locked or empty shell
-                let locked_or_shell = match &fg_opt {
-                    None => true,
-                    Some(fg) => should_skip_system_shell(&fg.exe_name.to_lowercase(), &fg.window_title),
-                };
-
-                if is_afk || locked_or_shell {
-                    if let Some(sess) = active.take() {
-                        finalize_session(sess, now_ts, false, &mut recent_closed, &state.db);
-                        cached_today_base = state.db.get_today_total_seconds();
-                    }
-                    recent_closed.clear();
-                    {
-                        let mut ls = state.live_status.write();
-                        ls.tracking_paused = false;
-                        ls.is_afk = true;
-                        ls.is_fullscreen = is_fullscreen;
-                        ls.current_session_seconds = 0;
-                        ls.today_total_seconds = cached_today_base;
-                    }
-                    let tip = format!(
-                        "PulseDesk • AFK • Dzisiaj: {}",
-                        format_tray_dur(cached_today_base)
-                    );
-                    if tip != last_tray_text {
-                        update_tray_tooltip(&app, &tip);
-                        last_tray_text = tip;
-                    }
-                    continue;
-                }
-
-                let fg = fg_opt.unwrap();
-                let catalog_guard = state.catalog.read();
-                let classified = classifier::classify_window(
-                    &fg.exe_name,
-                    fg.exe_path.as_deref(),
-                    &fg.window_title,
-                    &catalog_guard,
-                    &rules,
-                    &state.db,
-                );
-                drop(catalog_guard);
-
-                // Respect user-excluded/ignored apps (e.g. Rainmeter, Wallpaper Engine)
-                if state
-                    .db
-                    .is_app_key_ignored(&classified.app_key, &classified.exe_name)
-                {
-                    if let Some(prev) = active.take() {
-                        finalize_session(prev, now_ts, true, &mut recent_closed, &state.db);
-                        cached_today_base = state.db.get_today_total_seconds();
-                    }
-                    let mut ls = state.live_status.write();
-                    ls.current_app_name = None;
-                    ls.current_category_name = Some("Wykluczona z liczenia".into());
-                    ls.current_session_seconds = 0;
-                    ls.today_total_seconds = cached_today_base;
-                    continue;
-                }
-
-                let same_app = active
-                    .as_ref()
-                    .map(|s| s.app_key == classified.app_key)
-                    .unwrap_or(false);
-
-                let mut app_switched = false;
-
-                if same_app {
-                    if let Some(ref mut sess) = active {
-                        sess.window_title = fg.window_title.clone();
-                        sess.is_fullscreen = fg.is_fullscreen;
-                        if now_ts - sess.last_flushed_ts >= 15 {
-                            let _ = state.db.update_session_end(
-                                sess.session_id,
-                                sess.app_id,
-                                now_ts,
-                                &sess.window_title,
-                                sess.is_fullscreen,
-                            );
-                            sess.last_flushed_ts = now_ts;
-                        }
-                    }
+                let observed = if state.is_paused() {
+                    Observed::Paused
                 } else {
-                    app_switched = true;
-                    // Close previous session (keeping in recent_closed for Alt+Tab merge smoothing)
-                    if let Some(prev) = active.take() {
-                        finalize_session(prev, now_ts, merge_gap > 0, &mut recent_closed, &state.db);
-                        cached_today_base = state.db.get_today_total_seconds();
-                    }
-
-                    // Check if we can smoothly resume a recently-closed session for this app_key
-                    let resumed = if merge_gap > 0 {
-                        recent_closed.remove(&classified.app_key).filter(|c| now_ts - c.closed_ts <= merge_gap)
-                    } else {
-                        None
-                    };
-
-                    if let Some(prev_closed) = resumed {
-                        let _ = state.db.update_session_end(
-                            prev_closed.session_id,
-                            prev_closed.app_id,
-                            now_ts,
-                            &fg.window_title,
-                            fg.is_fullscreen,
-                        );
-                        active = Some(ActiveSession {
-                            session_id: prev_closed.session_id,
-                            app_id: prev_closed.app_id,
-                            app_key: classified.app_key,
-                            display_name: prev_closed.display_name,
-                            category_name: prev_closed.category_name,
-                            category_color: prev_closed.category_color,
-                            source: prev_closed.source,
-                            window_title: fg.window_title,
-                            start_ts: prev_closed.start_ts,
-                            last_flushed_ts: now_ts,
-                            is_fullscreen: fg.is_fullscreen,
-                        });
-                    } else {
-                        // Extract exe icon if not cached
-                        let icon_file = fg.exe_path.as_deref().and_then(|p| {
-                            icons::extract_exe_icon(p, &fg.exe_name.to_lowercase(), &state.assets_dir)
-                        });
-
-                        if let Ok((app_id, _cat_id, resolved_name, cat_meta)) = state.db.ensure_app(
-                            &classified.app_key,
-                            &classified.display_name,
-                            &classified.exe_name,
-                            fg.exe_path.as_deref(),
-                            &classified.source,
-                            classified.external_id.as_deref(),
-                            icon_file.as_deref(),
-                            classified.cover_file.as_deref(),
-                            classified.category_id,
-                            now_ts,
-                        ) {
-                            let (cat_name, cat_color) = cat_meta
-                                .split_once('|')
-                                .map(|(a, b)| (a.to_string(), b.to_string()))
-                                .unwrap_or_else(|| ("Inne".into(), "#64748b".into()));
-
-                            if let Ok(session_id) = state.db.insert_session(
-                                app_id,
-                                &fg.window_title,
-                                classified.sub_context.as_deref(),
-                                now_ts,
-                                now_ts + 1,
-                                false,
-                                fg.is_fullscreen,
-                            ) {
-                                active = Some(ActiveSession {
-                                    session_id,
-                                    app_id,
-                                    app_key: classified.app_key,
-                                    display_name: resolved_name,
-                                    category_name: cat_name,
-                                    category_color: cat_color,
-                                    source: classified.source,
-                                    window_title: fg.window_title,
-                                    start_ts: now_ts,
-                                    last_flushed_ts: now_ts,
-                                    is_fullscreen: fg.is_fullscreen,
-                                });
-                            }
+                    match fg {
+                        Some(f)
+                            if !presence.is_away(now, threshold)
+                                && !should_skip_system_shell(&f.exe_name.to_lowercase(), &f.window_title) =>
+                        {
+                            observe(&state, &rules, f, settings.store_window_titles)
                         }
+                        _ => Observed::Away,
                     }
+                };
+                let paused = matches!(observed, Observed::Paused);
+                let away = matches!(observed, Observed::Away);
+                let ignored = matches!(observed, Observed::Ignored);
+
+                let out = engine.tick(
+                    &state.db,
+                    Tick {
+                        now,
+                        last_active: presence.last_active(),
+                        merge_gap: settings.merge_gap_sec.clamp(0, 300),
+                        observed,
+                    },
+                    &|a| {
+                        a.exe_path
+                            .as_deref()
+                            .and_then(|p| icons::extract_exe_icon(p, &a.exe_name.to_lowercase(), &state.assets_dir))
+                    },
+                );
+                // Odświeżanie co 30 s pilnuje też przejścia przez północ
+                if out.saved || tick_count % 30 == 0 {
+                    saved_today = state.db.get_today_total_seconds();
                 }
 
-                // Update live status snapshot & System Tray tooltip
-                if let Some(ref sess) = active {
-                    let unsaved_delta = (now_ts - sess.last_flushed_ts).max(0);
-                    let sess_sec = (now_ts - sess.start_ts).max(1);
-                    let today_sec = cached_today_base + unsaved_delta;
-
+                let tip = {
                     let mut ls = state.live_status.write();
-                    ls.tracking_paused = false;
-                    ls.is_afk = false;
-                    ls.is_fullscreen = sess.is_fullscreen;
-                    ls.current_app_name = Some(sess.display_name.clone());
-                    ls.current_category_name = Some(sess.category_name.clone());
-                    ls.current_category_color = Some(sess.category_color.clone());
-                    ls.current_source = Some(sess.source.clone());
-                    ls.current_window_title = Some(sess.window_title.clone());
-                    ls.current_session_seconds = sess_sec;
-                    ls.today_total_seconds = today_sec;
-
-                    if tick_count % 2 == 0 && crate::is_window_active(&app, "main") {
-                        let _ = app.emit_to("main", "tracker:live-status", ls.clone());
-                    }
-
-                    if app_switched || tick_count % 10 == 0 {
-                        let tip = format!(
+                    ls.tracking_paused = paused;
+                    ls.is_afk = away;
+                    ls.is_fullscreen = fullscreen;
+                    if let Some(s) = engine.active() {
+                        ls.current_app_name = Some(s.display_name.clone());
+                        ls.current_category_name = Some(s.category_name.clone());
+                        ls.current_category_color = Some(s.category_color.clone());
+                        ls.current_source = Some(s.source.clone());
+                        ls.current_window_title = Some(s.title.clone());
+                        ls.current_session_seconds = (now - s.start_ts).max(1);
+                        ls.today_total_seconds = saved_today + (now - s.last_flushed).max(0);
+                        format!(
                             "PulseDesk • Dzisiaj: {} • Aktywne: {} ({})",
-                            format_tray_dur(today_sec),
-                            sess.display_name,
-                            format_tray_dur(sess_sec)
-                        );
-                        if tip != last_tray_text {
-                            update_tray_tooltip(&app, &tip);
-                            last_tray_text = tip;
+                            format_tray_dur(ls.today_total_seconds),
+                            s.display_name,
+                            format_tray_dur(ls.current_session_seconds)
+                        )
+                    } else {
+                        ls.current_session_seconds = 0;
+                        ls.today_total_seconds = saved_today;
+                        if ignored {
+                            ls.current_app_name = None;
+                            ls.current_category_name = Some("Wykluczona z liczenia".into());
                         }
+                        format!(
+                            "PulseDesk • {} • Dzisiaj: {}",
+                            if paused { "Wstrzymane" } else if away { "AFK" } else { "Wykluczona" },
+                            format_tray_dur(saved_today)
+                        )
                     }
+                };
+                if tick_count % 2 == 0 && crate::is_window_active(&app, "main") {
+                    let _ = app.emit_to("main", "tracker:live-status", state.live_status.read().clone());
+                }
+                if (out.switched || tick_count % 10 == 0 || engine.active().is_none()) && tip != last_tray_text {
+                    update_tray_tooltip(&app, &tip);
+                    last_tray_text = tip;
                 }
 
-                // Tick Wellness Reminder scheduler (only counts active non-AFK time)
-                wellness::tick_wellness(&app, &state, is_fullscreen);
+                // Czas uśpienia nie może wliczać się do sesji skupienia
+                focus::tick(&app, &state, now, out.skipped);
+                if let Some((from, to)) = out.away_ended {
+                    wellness::on_return_from_away(&app, &state, from, to, fullscreen);
+                }
+                wellness::expire_pill(&app, &state, now);
+                if engine.active().is_some() {
+                    wellness::tick_wellness(&app, &state, fullscreen);
+                }
             }
         })
         .expect("Failed to spawn tracker thread");
+}
+
+fn observe(
+    state: &AppState,
+    rules: &[crate::models::CategoryRule],
+    fg: ForegroundWindowInfo,
+    store_titles: bool,
+) -> Observed {
+    let host = state.browser_tab.host_for(&fg.exe_name, &fg.window_title);
+    let c = {
+        let catalog = state.catalog.read();
+        classifier::classify_window(
+            &fg.exe_name,
+            fg.exe_path.as_deref(),
+            &fg.window_title,
+            host.as_deref(),
+            &catalog,
+            rules,
+            &state.db,
+        )
+    };
+    // Respect user-excluded/ignored apps (e.g. Rainmeter, Wallpaper Engine)
+    if state.db.is_app_key_ignored(&c.app_key, &c.exe_name) {
+        return Observed::Ignored;
+    }
+    Observed::Active(Activity {
+        app_key: c.app_key,
+        display_name: c.display_name,
+        exe_name: c.exe_name,
+        exe_path: fg.exe_path,
+        source: c.source,
+        external_id: c.external_id,
+        sub_context: c.sub_context,
+        cover_file: c.cover_file,
+        category_id: c.category_id,
+        title: if store_titles { fg.window_title } else { String::new() },
+        fullscreen: fg.is_fullscreen,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MON: RECT = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+
+    #[test]
+    fn game_covering_monitor_is_fullscreen() {
+        assert!(covers_monitor("game.exe", false, &MON, &MON));
+    }
+
+    #[test]
+    fn desktop_and_maximized_windows_are_not_fullscreen() {
+        assert!(!covers_monitor("Explorer.EXE", false, &MON, &MON));
+        assert!(!covers_monitor("code.exe", true, &MON, &MON));
+        let half = RECT { right: 1280, ..MON };
+        assert!(!covers_monitor("code.exe", false, &half, &MON));
+    }
 }

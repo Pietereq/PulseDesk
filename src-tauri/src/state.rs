@@ -1,37 +1,30 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
 
+use crate::browser_bridge::BrowserTab;
 use crate::db::Database;
+use crate::focus::{self, FocusTimer};
 use crate::games::GameCatalog;
 use crate::models::{AppSettings, LiveStatus, WellnessPillPayload};
+use crate::updater::UpdateInfo;
 use crate::windhawk::{self, Rgb};
 
+#[derive(Default)]
 pub struct WellnessRuntime {
     pub active_seconds_map: HashMap<i64, i64>,
     pub snooze_until: HashMap<i64, i64>,
     pub muted_today_date: Option<String>,
     pub current_pill: Option<WellnessPillPayload>,
     pub pill_shown_ts: i64,
-    pub notified_goals_today: HashMap<i64, String>,
+    pub queue: VecDeque<WellnessPillPayload>,
+    pub notified_goals: HashMap<i64, String>,
+    pub goal_snooze: HashMap<i64, i64>,
+    pub goal_muted: HashMap<i64, String>,
     pub goal_check_counter: u32,
-}
-
-impl Default for WellnessRuntime {
-    fn default() -> Self {
-        Self {
-            active_seconds_map: HashMap::new(),
-            snooze_until: HashMap::new(),
-            muted_today_date: None,
-            current_pill: None,
-            pill_shown_ts: 0,
-            notified_goals_today: HashMap::new(),
-            goal_check_counter: 0,
-        }
-    }
 }
 
 pub struct AppState {
@@ -43,6 +36,12 @@ pub struct AppState {
     pub catalog: RwLock<GameCatalog>,
     pub live_status: RwLock<LiveStatus>,
     pub wellness: Mutex<WellnessRuntime>,
+    pub focus: Mutex<Option<FocusTimer>>,
+    pub browser_tab: BrowserTab,
+    /// Znaleziona aktualizacja; okno pyta o nią przy otwarciu.
+    pub update: Mutex<Option<UpdateInfo>>,
+    /// Nieobecność, o którą okno ma zapytać zaraz po otwarciu.
+    pub open_away: Mutex<Option<i64>>,
 }
 
 impl AppState {
@@ -61,6 +60,7 @@ impl AppState {
             )
         };
         let today_total = db.get_today_total_seconds();
+        let focus = focus::load(&db);
 
         Self {
             db,
@@ -87,6 +87,10 @@ impl AppState {
                 accent_c2: c2,
             }),
             wellness: Mutex::new(WellnessRuntime::default()),
+            focus: Mutex::new(focus),
+            browser_tab: BrowserTab::default(),
+            update: Mutex::new(None),
+            open_away: Mutex::new(None),
         }
     }
 

@@ -10,7 +10,7 @@ export interface Category {
 
 export interface CategoryRule {
   id: number;
-  matchType: 'exe' | 'path' | 'title_contains' | 'title_regex' | 'source' | string;
+  matchType: 'exe' | 'path' | 'title_contains' | 'title_regex' | 'domain' | 'source' | string;
   pattern: string;
   categoryId: number;
   overrideDisplayName: string | null;
@@ -112,6 +112,8 @@ export interface AppStatsRow {
   avgSessionSeconds: number;
   longestSessionSeconds: number;
   lastSeenTs: number;
+  categoryConfirmed: boolean;
+  hideTitles: boolean;
 }
 
 export interface DashboardOverview {
@@ -324,7 +326,10 @@ export interface ReminderRule {
   lastTriggeredTs: number;
 }
 
+export type PillKind = 'reminder' | 'goal' | 'focus' | 'away' | 'test';
+
 export interface WellnessPillPayload {
+  kind: PillKind;
   reminderId: number;
   title: string;
   message: string;
@@ -366,6 +371,29 @@ export interface AppSettings {
   autoBackupEnabled: boolean;
   autoBackupDir: string;
   autoBackupKeep: number;
+  askAfterAway: boolean;
+  awayMinMinutes: number;
+  storeWindowTitles: boolean;
+  /** 0 = bez limitu */
+  retentionDays: number;
+  browserBridgeEnabled: boolean;
+}
+
+export interface AwayPeriod {
+  id: number;
+  startTs: number;
+  endTs: number;
+}
+
+export type FocusMode = 'pomodoro25' | 'deep50' | 'stopwatch';
+
+export interface FocusStatus {
+  cardId: number;
+  cardTitle: string;
+  mode: FocusMode;
+  running: boolean;
+  elapsedSec: number;
+  targetSec: number;
 }
 
 export type ThemeId = 'obsidian' | 'oled' | 'graphite' | 'nord' | 'paper' | 'island';

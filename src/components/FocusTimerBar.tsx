@@ -1,13 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Pause, Play, Timer, X } from 'lucide-react';
-import type { KanbanCard } from '../types';
-
-export type FocusMode = 'pomodoro25' | 'deep50' | 'stopwatch';
+import { api } from '../lib/api';
+import type { FocusMode, FocusStatus } from '../types';
 
 interface Props {
-  card: KanbanCard;
-  onFinishAndSave: (cardId: number, elapsedSeconds: number) => Promise<void>;
-  onCancel: () => void;
+  focus: FocusStatus;
+  onSaved: () => Promise<void>;
 }
 
 function fmtClock(sec: number): string {
@@ -21,30 +19,33 @@ function fmtClock(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
-export const FocusTimerBar: React.FC<Props> = ({ card, onFinishAndSave, onCancel }) => {
-  const [mode, setMode] = useState<FocusMode>('pomodoro25');
-  const [running, setRunning] = useState(true);
-  const [elapsed, setElapsed] = useState(0);
+/** Czas liczy Rust; pasek tylko go pokazuje, więc zamknięcie okna niczego nie kasuje. */
+export const FocusTimerBar: React.FC<Props> = ({ focus, onSaved }) => {
+  const { mode, running, targetSec } = focus;
+  const [elapsed, setElapsed] = useState(focus.elapsedSec);
   const [saving, setSaving] = useState(false);
-
-  const targetSec = mode === 'pomodoro25' ? 25 * 60 : mode === 'deep50' ? 50 * 60 : 0;
-  const remaining = targetSec > 0 ? Math.max(0, targetSec - elapsed) : 0;
-  const doneTarget = targetSec > 0 && elapsed >= targetSec;
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!running) return;
-    const id = setInterval(() => {
-      setElapsed((prev) => prev + 1);
-    }, 1000);
+    setElapsed(focus.elapsedSec);
+    if (!focus.running) return;
+    const startedAt = Date.now() - focus.elapsedSec * 1000;
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 500);
     return () => clearInterval(id);
-  }, [running]);
+  }, [focus]);
+
+  const remaining = Math.max(0, targetSec - elapsed);
+  const doneTarget = targetSec > 0 && elapsed >= targetSec;
 
   const handleSave = async () => {
     if (saving) return;
     setSaving(true);
+    setError(null);
     try {
-      await onFinishAndSave(card.id, Math.max(elapsed, 1));
-    } finally {
+      await api.finishFocus(true);
+      await onSaved();
+    } catch (e) {
+      setError(String(e));
       setSaving(false);
     }
   };
@@ -66,10 +67,10 @@ export const FocusTimerBar: React.FC<Props> = ({ card, onFinishAndSave, onCancel
         </div>
         <div className="min-w-0">
           <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            {doneTarget ? 'Sesja ukończona!' : running ? 'Tryb skupienia' : 'Wstrzymano'}
+            {error ?? (doneTarget ? 'Sesja ukończona' : running ? 'Tryb skupienia' : 'Wstrzymano')}
           </div>
-          <div className="text-[13px] font-semibold text-[var(--text)] truncate" title={card.title}>
-            {card.title}
+          <div className="text-[13px] font-semibold text-[var(--text)] truncate" title={focus.cardTitle}>
+            {focus.cardTitle}
           </div>
         </div>
       </div>
@@ -85,7 +86,7 @@ export const FocusTimerBar: React.FC<Props> = ({ card, onFinishAndSave, onCancel
         ).map(([m, label]) => (
           <button
             key={m}
-            onClick={() => setMode(m)}
+            onClick={() => api.setFocusMode(m)}
             className={`px-2 py-1 rounded-md font-medium cursor-pointer transition ${
               mode === m
                 ? 'bg-[var(--surface-active)] text-[var(--text)]'
@@ -105,7 +106,7 @@ export const FocusTimerBar: React.FC<Props> = ({ card, onFinishAndSave, onCancel
       {/* Controls */}
       <div className="flex items-center gap-1.5">
         <button
-          onClick={() => setRunning((r) => !r)}
+          onClick={() => api.toggleFocus()}
           className="pd-btn px-2.5 py-1.5 rounded-lg text-[12px] flex items-center gap-1 cursor-pointer"
           title={running ? 'Pauza' : 'Wznów'}
         >
@@ -123,7 +124,7 @@ export const FocusTimerBar: React.FC<Props> = ({ card, onFinishAndSave, onCancel
         </button>
 
         <button
-          onClick={onCancel}
+          onClick={() => api.finishFocus(false)}
           className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] cursor-pointer"
           title="Anuluj bez zapisywania"
         >

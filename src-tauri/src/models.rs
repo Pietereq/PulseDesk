@@ -127,6 +127,10 @@ pub struct AppStatsRow {
     pub avg_session_seconds: i64,
     pub longest_session_seconds: i64,
     pub last_seen_ts: i64,
+    /// Użytkownik świadomie wybrał kategorię.
+    pub category_confirmed: bool,
+    /// Tytuły okien nie są zapisywane.
+    pub hide_titles: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -374,6 +378,8 @@ pub struct ReminderRule {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WellnessPillPayload {
+    /// reminder | goal | focus | away | test
+    pub kind: String,
     pub reminder_id: i64,
     pub title: String,
     pub message: String,
@@ -449,6 +455,31 @@ pub struct AppSettings {
     pub auto_backup_dir: String,
     #[serde(default = "default_backup_keep")]
     pub auto_backup_keep: u32,
+    /// Po powrocie z AFK zapytaj, co robił użytkownik.
+    #[serde(default = "default_true")]
+    pub ask_after_away: bool,
+    #[serde(default = "default_away_min")]
+    pub away_min_minutes: u32,
+    #[serde(default = "default_true")]
+    pub store_window_titles: bool,
+    /// 0 = trzymaj historię bez limitu.
+    #[serde(default)]
+    pub retention_days: u32,
+    #[serde(default)]
+    pub browser_bridge_enabled: bool,
+}
+
+fn default_away_min() -> u32 {
+    10
+}
+
+/// Nieobecność czekająca na odpowiedź użytkownika.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AwayPeriod {
+    pub id: i64,
+    pub start_ts: i64,
+    pub end_ts: i64,
 }
 
 impl Default for AppSettings {
@@ -473,6 +504,11 @@ impl Default for AppSettings {
             auto_backup_enabled: true,
             auto_backup_dir: String::new(),
             auto_backup_keep: default_backup_keep(),
+            ask_after_away: true,
+            away_min_minutes: default_away_min(),
+            store_window_titles: true,
+            retention_days: 0,
+            browser_bridge_enabled: false,
         }
     }
 }

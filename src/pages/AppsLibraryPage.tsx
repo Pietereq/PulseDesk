@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import type { AppStatsRow, Category, GameScanResult } from '../types';
 import { formatDuration, sourceBadgeMeta } from '../lib/format';
 import { AppAvatar } from '../components/AppAvatar';
+import { UnassignedApps, isUnassigned } from '../components/UnassignedApps';
 
 interface Props {
   apps: AppStatsRow[];
@@ -22,6 +23,7 @@ const GROUP_TABS = [
   { id: 'productivity', label: 'Produktywność' },
   { id: 'apps', label: 'Aplikacje' },
   { id: 'entertainment', label: 'Rozrywka' },
+  { id: 'unassigned', label: 'Nieprzypisane' },
 ];
 
 const SOURCE_CHIPS = [
@@ -102,6 +104,8 @@ export const AppsLibraryPage: React.FC<Props> = ({
     }
   };
 
+  const unassignedCount = useMemo(() => apps.filter(isUnassigned).length, [apps]);
+
   const unusedCount = useMemo(
     () =>
       apps.filter(
@@ -153,6 +157,7 @@ export const AppsLibraryPage: React.FC<Props> = ({
                 }`}
               >
                 {t.label}
+                {t.id === 'unassigned' && unassignedCount > 0 && ` (${unassignedCount})`}
               </button>
             ))}
           </div>
@@ -185,7 +190,10 @@ export const AppsLibraryPage: React.FC<Props> = ({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="flex flex-wrap items-center justify-between gap-3"
+          style={group === 'unassigned' ? { display: 'none' } : undefined}
+        >
           <div className="flex flex-wrap items-center gap-1.5">
             {SOURCE_CHIPS.map((s) => (
               <button
@@ -236,7 +244,14 @@ export const AppsLibraryPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {group === 'unassigned' ? (
+        <UnassignedApps
+          apps={apps}
+          categories={categories}
+          onSelectApp={onSelectApp}
+          onDataChanged={onDataChanged}
+        />
+      ) : filtered.length === 0 ? (
         <div className="pd-card p-12 text-center text-sm text-[var(--text-muted)]">
           Brak pasujących aplikacji lub gier w tym widoku.{' '}
           {hideUnused && unusedCount > 0

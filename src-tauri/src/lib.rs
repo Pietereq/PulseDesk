@@ -1,12 +1,15 @@
 mod autostart;
 mod browser;
+mod browser_bridge;
 mod classifier;
 mod commands;
 mod db;
+mod focus;
 mod games;
 mod icons;
 mod models;
 mod preexisting;
+mod session_engine;
 mod state;
 mod tracker;
 mod updater;
@@ -121,6 +124,13 @@ pub fn register_toggle_shortcut(app: &AppHandle, shortcut_str: &str) -> Result<(
         .map_err(|e| format!("Nie udało się zarejestrować skrótu '{shortcut_str}': {e}"))
 }
 
+/// Zapamiętuje wynik, bo okno może się otworzyć długo po sprawdzeniu.
+fn remember_update(app: &AppHandle, info: &updater::UpdateInfo) {
+    if let Some(st) = app.try_state::<Arc<AppState>>() {
+        *st.update.lock() = info.update_available.then(|| info.clone());
+    }
+}
+
 fn start_windhawk_watcher(app: AppHandle, state: Arc<AppState>) {
     std::thread::Builder::new()
         .name("pulsedesk-windhawk".into())
@@ -189,7 +199,11 @@ fn start_windhawk_watcher(app: AppHandle, state: Arc<AppState>) {
         .expect("Failed to spawn windhawk watcher");
 }
 
+/// `PULSEDESK_DATA_DIR` pozwala uruchomić program na osobnych danych, np. testowych.
 fn resolve_data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("PULSEDESK_DATA_DIR").filter(|d| !d.is_empty()) {
+        return dir.into();
+    }
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("TimeHabitsDashboard")
@@ -281,6 +295,7 @@ pub fn run() {
                         let h = app_h.clone();
                         std::thread::spawn(move || {
                             if let Ok(info) = updater::check_latest_release() {
+                                remember_update(&h, &info);
                                 let _ = h.emit("updater:checked", info);
                             }
                         });
@@ -332,14 +347,16 @@ pub fn run() {
                     .ok();
             }
 
-            // Daily automatic SQLite backup in background
+            // Kopia zapasowa i porządki: co godzinę, bo program potrafi działać wiele dni
             {
-                let st_bak = app_state.clone();
+                let st = app_state.clone();
                 std::thread::Builder::new()
-                    .name("pulsedesk-autobackup".into())
-                    .spawn(move || {
-                        let settings = st_bak.settings.read().clone();
-                        let _ = st_bak.db.run_auto_backup_if_due(&settings);
+                    .name("pulsedesk-maintenance".into())
+                    .spawn(move || loop {
+                        let settings = st.settings.read().clone();
+                        let _ = st.db.run_auto_backup_if_due(&settings);
+                        let _ = st.db.delete_older_than(settings.retention_days, chrono::Utc::now().timestamp());
+                        std::thread::sleep(Duration::from_secs(3600));
                     })
                     .ok();
             }
@@ -347,18 +364,25 @@ pub fn run() {
             // Start background daemons
             start_windhawk_watcher(handle.clone(), app_state.clone());
             tracker::start_tracker_thread(handle.clone(), app_state.clone());
+            browser_bridge::start(app_state.clone());
 
-            // Non-blocking startup GitHub update check (after 5s)
-            if app_state.settings.read().auto_check_updates {
+            {
                 let h_upd = handle.clone();
+                let st_upd = app_state.clone();
                 std::thread::Builder::new()
                     .name("pulsedesk-updater".into())
                     .spawn(move || {
                         std::thread::sleep(Duration::from_secs(5));
-                        if let Ok(info) = updater::check_latest_release() {
-                            if info.update_available {
-                                let _ = h_upd.emit("updater:available", info);
+                        loop {
+                            if st_upd.settings.read().auto_check_updates {
+                                if let Ok(info) = updater::check_latest_release() {
+                                    remember_update(&h_upd, &info);
+                                    if info.update_available {
+                                        let _ = h_upd.emit("updater:available", info);
+                                    }
+                                }
                             }
+                            std::thread::sleep(Duration::from_secs(12 * 3600));
                         }
                     })
                     .ok();
@@ -445,7 +469,18 @@ pub fn run() {
             commands::get_database_path,
             commands::get_app_version,
             commands::check_for_updates,
+            commands::get_pending_update,
             commands::download_and_install_update,
+            commands::get_focus,
+            commands::start_focus,
+            commands::toggle_focus,
+            commands::set_focus_mode,
+            commands::finish_focus,
+            commands::set_titles_hidden,
+            commands::count_old_sessions,
+            commands::list_pending_away,
+            commands::take_open_away,
+            commands::resolve_away,
             commands::open_external_url,
         ])
         .build(tauri::generate_context!())

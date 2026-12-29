@@ -4,6 +4,7 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::autostart;
+use crate::focus::{self, FocusStatus};
 use crate::games::GameCatalog;
 use crate::models::*;
 use crate::preexisting::{self, PreexistingScanResult};
@@ -253,7 +254,7 @@ pub fn list_rules(
             "title_regex" => regex::Regex::new(&r.pattern)
                 .map(|re| known_names.iter().any(|n| re.is_match(n)))
                 .unwrap_or(false),
-            "source" => true,
+            "source" | "domain" => true,
             _ => false,
         };
     }
@@ -493,9 +494,11 @@ pub fn unmute_wellness_today(state: State<'_, Arc<AppState>>) {
     wellness::unmute_wellness_today(&state);
 }
 
+// async: tworzenie okna w zwykłej komendzie potrafi zawiesić program na Windows
 #[tauri::command]
-pub fn test_wellness_pill(app: AppHandle, state: State<'_, Arc<AppState>>) {
+pub async fn test_wellness_pill(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     let payload = WellnessPillPayload {
+        kind: "test".to_string(),
         reminder_id: 0,
         title: "Napij się wody i rozciągnij!".to_string(),
         message: "Krótka przerwa na regenerację — podgląd testowy (nie wycisza prawdziwych przypomnień).".to_string(),
@@ -508,6 +511,7 @@ pub fn test_wellness_pill(app: AppHandle, state: State<'_, Arc<AppState>>) {
         rt.pill_shown_ts = chrono::Utc::now().timestamp();
     }
     wellness::show_pill_window(&app, &payload);
+    Ok(())
 }
 
 #[tauri::command]
@@ -516,13 +520,15 @@ pub fn get_current_pill(state: State<'_, Arc<AppState>>) -> Option<WellnessPillP
 }
 
 #[tauri::command]
-pub fn dismiss_wellness_pill(
+pub async fn dismiss_wellness_pill(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     action: String,
+    kind: String,
     reminder_id: i64,
-) {
-    wellness::hide_pill_window(&app, &state, &action, reminder_id);
+) -> Result<(), String> {
+    wellness::hide_pill_window(&app, &state, &action, &kind, reminder_id);
+    Ok(())
 }
 
 // ==================== SETTINGS & EXPORT ====================
@@ -651,6 +657,7 @@ pub fn list_backups(state: State<'_, Arc<AppState>>) -> Result<Vec<BackupFileInf
 
 #[tauri::command]
 pub fn restore_backup(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     backup_path: String,
 ) -> Result<String, String> {
@@ -658,6 +665,9 @@ pub fn restore_backup(
     let safety = state.db.restore_backup(&backup_path, &settings)?;
     let today = state.db.get_today_total_seconds();
     state.live_status.write().today_total_seconds = today;
+    let restored = state.db.get_settings();
+    *state.settings.write() = restored.clone();
+    let _ = app.emit("settings:updated", restored);
     state.mark_rules_changed();
     Ok(safety)
 }
@@ -826,25 +836,100 @@ pub fn get_app_version() -> String {
 }
 
 #[tauri::command]
-pub async fn check_for_updates() -> Result<UpdateInfo, String> {
-    tauri::async_runtime::spawn_blocking(updater::check_latest_release)
+pub async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<UpdateInfo, String> {
+    let info = tauri::async_runtime::spawn_blocking(updater::check_latest_release)
         .await
-        .map_err(|e| format!("Błąd zadania sprawdzania aktualizacji: {e}"))?
+        .map_err(|e| format!("Błąd zadania sprawdzania aktualizacji: {e}"))??;
+    *state.update.lock() = info.update_available.then(|| info.clone());
+    Ok(info)
 }
 
 #[tauri::command]
-pub async fn download_and_install_update(
+pub fn get_pending_update(state: State<'_, Arc<AppState>>) -> Option<UpdateInfo> {
+    state.update.lock().clone()
+}
+
+/// Adres i suma pochodzą z danych sprawdzonych w Rust, a nie z okna.
+#[tauri::command]
+pub async fn download_and_install_update(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let info = state.update.lock().clone().ok_or("Najpierw sprawdź aktualizacje.")?;
+    tauri::async_runtime::spawn_blocking(move || updater::download_and_launch_installer(&app, &info))
+        .await
+        .map_err(|e| format!("Błąd zadania pobierania aktualizacji: {e}"))?
+}
+
+// ==================== FOCUS TIMER ====================
+
+#[tauri::command]
+pub fn get_focus(state: State<'_, Arc<AppState>>) -> Option<FocusStatus> {
+    focus::status(&state)
+}
+
+#[tauri::command]
+pub fn start_focus(app: AppHandle, state: State<'_, Arc<AppState>>, card_id: i64, title: String) -> Result<(), String> {
+    // Zapis poprzedniego zadania, żeby przełączenie nie gubiło czasu
+    if focus::status(&state).is_some_and(|f| f.card_id != card_id) {
+        focus::finish(&app, &state, true)?;
+    }
+    focus::start(&app, &state, card_id, title);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn toggle_focus(app: AppHandle, state: State<'_, Arc<AppState>>) {
+    focus::toggle(&app, &state);
+}
+
+#[tauri::command]
+pub fn set_focus_mode(app: AppHandle, state: State<'_, Arc<AppState>>, mode: String) {
+    focus::set_mode(&app, &state, &mode);
+}
+
+#[tauri::command]
+pub fn finish_focus(app: AppHandle, state: State<'_, Arc<AppState>>, save: bool) -> Result<(), String> {
+    focus::finish(&app, &state, save)
+}
+
+// ==================== PRYWATNOŚĆ I NIEOBECNOŚCI ====================
+
+#[tauri::command]
+pub fn set_titles_hidden(state: State<'_, Arc<AppState>>, app_id: i64, hidden: bool) -> Result<(), String> {
+    state.db.set_titles_hidden(app_id, hidden)
+}
+
+#[tauri::command]
+pub fn count_old_sessions(state: State<'_, Arc<AppState>>, days: u32) -> Result<i64, String> {
+    state.db.count_older_than(days, chrono::Utc::now().timestamp())
+}
+
+#[tauri::command]
+pub fn list_pending_away(state: State<'_, Arc<AppState>>) -> Result<Vec<AwayPeriod>, String> {
+    state.db.list_pending_away(chrono::Utc::now().timestamp())
+}
+
+/// Nieobecność wybrana w pigułce; odczyt ją kasuje.
+#[tauri::command]
+pub fn take_open_away(state: State<'_, Arc<AppState>>) -> Option<i64> {
+    state.open_away.lock().take()
+}
+
+#[tauri::command]
+pub fn resolve_away(
     app: AppHandle,
-    installer_url: String,
-    expected_size: Option<u64>,
-    version: String,
-) -> Result<String, String> {
-    let path = tauri::async_runtime::spawn_blocking(move || {
-        updater::download_and_launch_installer(&app, &installer_url, expected_size, &version)
-    })
-    .await
-    .map_err(|e| format!("Błąd zadania pobierania aktualizacji: {e}"))??;
-    Ok(path.to_string_lossy().to_string())
+    state: State<'_, Arc<AppState>>,
+    id: i64,
+    name: Option<String>,
+    category_id: Option<i64>,
+) -> Result<(), String> {
+    let activity = match (name.as_deref(), category_id) {
+        (Some(n), Some(c)) => Some((n, c)),
+        (None, _) => None,
+        _ => return Err("Wybierz kategorię.".into()),
+    };
+    state.db.resolve_away(id, activity)?;
+    state.live_status.write().today_total_seconds = state.db.get_today_total_seconds();
+    let _ = app.emit("away:changed", ());
+    Ok(())
 }
 
 #[tauri::command]
